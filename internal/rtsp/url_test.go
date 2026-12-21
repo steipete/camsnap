@@ -86,25 +86,6 @@ func TestBuildURLPreservesCustomPath(t *testing.T) {
 	}
 }
 
-func TestReplacePath(t *testing.T) {
-	base := "rtsp://user:pass@192.168.0.10:554/stream1"
-	want := "rtsp://user:pass@192.168.0.10:554/stream2"
-	for _, path := range []string{"stream2", "/stream2"} {
-		if got := ReplacePath(base, path); got != want {
-			t.Fatalf("ReplacePath(%q) = %q, want %q", path, got, want)
-		}
-	}
-	if got := ReplacePath(base, ""); got != base {
-		t.Fatalf("ReplacePath empty = %q, want %q", got, base)
-	}
-}
-
-// TestBuildURLBareIPv6 is a regression test: a bare IPv6 literal (as
-// internal/cli.hostOnly now suggests for ONVIF-discovered devices) must be
-// bracketed and get a port, exactly like a bare IPv4 literal or hostname.
-// Before the fix, `strings.Contains(host, ":")` treated any IPv6 literal's
-// internal colons as "already has a port" and left it untouched, producing
-// an unbracketed, portless, unusable RTSP authority.
 func TestBuildURLBareIPv6(t *testing.T) {
 	cases := []struct {
 		name string

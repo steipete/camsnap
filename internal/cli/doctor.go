@@ -25,11 +25,7 @@ func newDoctorCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sty := newStyler(cmd.OutOrStdout())
 
-			cfgFlag, err := configPathFlag(cmd)
-			if err != nil {
-				return err
-			}
-			cfg, path, err := loadConfig(cfgFlag)
+			cfg, path, err := loadConfigFromFlag(cmd)
 			if err != nil {
 				return err
 			}
@@ -67,12 +63,10 @@ func newDoctorCmd() *cobra.Command {
 				return nil
 			}
 
+			overrides := (captureFlagValues{transport: transport, rtspAuth: authMode}).overrides(cmd)
 			for _, cam := range cfg.Cameras {
 				if strings.EqualFold(cam.Protocol, "local") {
-					options, err := resolveCaptureOptions(cam, (captureFlagValues{
-						transport: transport,
-						rtspAuth:  authMode,
-					}).overrides(cmd))
+					options, err := resolveCaptureOptions(cam, overrides)
 					if err != nil {
 						cmd.Printf("%s %s local camera invalid: %v\n", sty.Err("✖"), cam.Name, err)
 						continue
@@ -119,10 +113,7 @@ func newDoctorCmd() *cobra.Command {
 					cmd.Printf("%s %s dial %s failed: %v\n", sty.Err("✖"), cam.Name, addr, err)
 					continue
 				}
-				options, err := resolveCaptureOptions(cam, (captureFlagValues{
-					transport: transport,
-					rtspAuth:  authMode,
-				}).overrides(cmd))
+				options, err := resolveCaptureOptions(cam, overrides)
 				if err != nil {
 					cmd.Printf("%s %s RTSP URL invalid: %v\n", sty.Err("✖"), cam.Name, err)
 					continue
@@ -133,7 +124,7 @@ func newDoctorCmd() *cobra.Command {
 						cmd.Printf("%s %s ffmpeg probe invalid: %v\n", sty.Err("✖"), cam.Name, err)
 						continue
 					}
-					if err := probeRTSP(cmd, probeArgs, timeout+2*time.Second, authMode); err != nil {
+					if err := probeRTSP(probeArgs, timeout+2*time.Second, authMode); err != nil {
 						cmd.Printf("%s %s ffmpeg probe failed: %v\n", sty.Err("✖"), cam.Name, err)
 						continue
 					}
@@ -161,12 +152,12 @@ func dialOnce(addr string, timeout time.Duration) error {
 	return conn.Close()
 }
 
-func probeRTSP(_ *cobra.Command, args []string, timeout time.Duration, authMode string) error {
+func probeRTSP(args []string, timeout time.Duration, authMode string) error {
 	// retry a couple times to avoid transient RTSP setup errors
 	var lastErr error
 	var lastOut string
-	if _, ok := parseRTSPAuth(authMode); !ok {
-		return fmt.Errorf("invalid --rtsp-auth (use auto|basic|digest)")
+	if err := validateRTSPAuth(authMode); err != nil {
+		return err
 	}
 
 	for attempt := 0; attempt < 3; attempt++ {

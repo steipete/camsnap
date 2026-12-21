@@ -32,20 +32,8 @@ type localCaptureRequest struct {
 
 const cameraPermissionRemediation = "Grant Camera access in System Settings → Privacy & Security → Camera. For terminal launches, grant access to the launching terminal. Over SSH there is no permission prompt; run `tccutil reset Camera` locally to re-prompt."
 
-// runLocalCapture is the single execution seam for local camera captures.
 func runLocalCapture(ctx context.Context, request localCaptureRequest) error {
-	backend := request.options.LocalBackend
-	if backend == "" {
-		backend = defaultLocalBackend()
-	}
-	if backend != capture.LocalBackendNative && backend != capture.LocalBackendFFmpeg {
-		return fmt.Errorf("invalid local backend %q (use native|ffmpeg)", backend)
-	}
-	if backend == capture.LocalBackendNative && !nativeLocalBackendAvailable() {
-		return fmt.Errorf("native local capture backend is not available in this build; use --local-backend ffmpeg")
-	}
-
-	if request.operation == localSnap && backend == capture.LocalBackendNative {
+	if request.operation == localSnap && request.options.LocalBackend == capture.LocalBackendNative {
 		resolved, err := prepareNativeSnapshot(ctx, request, nativeResolveCaptureDevice, preflightNativeCamera)
 		if err != nil {
 			return err
@@ -63,7 +51,7 @@ func runLocalCapture(ctx context.Context, request localCaptureRequest) error {
 		if request.notice != nil {
 			request.notice(fmt.Sprintf("Native AVFoundation capture failed (%v); falling back to ffmpeg.", err))
 		}
-		request = withFFmpegFallbackDevice(request, nativeFFmpegFallbackSelector(resolved))
+		request = request.ffmpegFallback(resolved)
 	}
 
 	if request.operation != localSnap {
@@ -78,20 +66,21 @@ func prepareNativeSnapshot(
 	ctx context.Context,
 	request localCaptureRequest,
 	resolve func(string) (localDevice, error),
-	preflight func(context.Context, bool, func(...any)) error,
+	preflight func(context.Context, func(...any)) error,
 ) (localDevice, error) {
 	resolved, err := resolve(request.options.Device)
 	if err != nil {
 		return localDevice{}, fmt.Errorf("native local capture failed: %w", err)
 	}
-	if err := preflight(ctx, true, request.notice); err != nil {
+	if err := preflight(ctx, request.notice); err != nil {
 		return localDevice{}, err
 	}
 	return resolved, nil
 }
 
-func withFFmpegFallbackDevice(request localCaptureRequest, device string) localCaptureRequest {
-	request.options.Device = device
+func (request localCaptureRequest) ffmpegFallback(device localDevice) localCaptureRequest {
+	// AVFoundation and ffmpeg can assign different indices to the same camera.
+	request.options.Device = device.Name
 	return request
 }
 
@@ -166,7 +155,7 @@ func localCaptureFailure(err error, output string) error {
 	return fmt.Errorf("local capture failed (%s): %w%s", class, err, details)
 }
 
-func preflightNativeCamera(ctx context.Context, requestAccess bool, notice func(...any)) error {
+func preflightNativeCamera(ctx context.Context, notice func(...any)) error {
 	status, err := nativeCameraAuthorizationStatus()
 	if err != nil {
 		return err
@@ -175,9 +164,6 @@ func preflightNativeCamera(ctx context.Context, requestAccess bool, notice func(
 	case "authorized":
 		return nil
 	case "notDetermined":
-		if !requestAccess {
-			return nil
-		}
 		if notice != nil {
 			notice("A macOS Camera permission dialog may have appeared; waiting for your response.")
 		}

@@ -20,7 +20,7 @@ func TestPrepareNativeSnapshotResolvesBeforePermissionPreflight(t *testing.T) {
 		func(string) (localDevice, error) {
 			return localDevice{}, errors.New("native camera index 9 is out of range (found 5 devices)")
 		},
-		func(context.Context, bool, func(...any)) error {
+		func(context.Context, func(...any)) error {
 			preflightCalled = true
 			return nil
 		},

@@ -74,7 +74,7 @@ Clip durations accept fractional seconds, for example `--dur 250ms` or `--dur 1.
 
 ### Motion actions
 
-`watch` uses ffmpeg scene-change detection and applies a cooldown between actions:
+`watch` uses ffmpeg scene-change detection and applies a cooldown between actions. Set `--threshold` to a finite number greater than 0 and less than 1.
 
 ```sh
 camsnap watch kitchen --threshold 0.2 --cooldown 5s --json \

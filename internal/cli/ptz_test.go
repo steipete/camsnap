@@ -531,6 +531,22 @@ func TestWritePTZStatusTable(t *testing.T) {
 	}
 }
 
+func TestPTZTableShowsMissingAxes(t *testing.T) {
+	var out bytes.Buffer
+	if err := writePTZStatus(&out, false, ptzStatusOutput{}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 5 {
+		t.Fatalf("unexpected table: %q", out.String())
+	}
+	for i, control := range []string{"PAN", "TILT", "ZOOM"} {
+		if got := strings.Join(strings.Fields(lines[i+2]), " "); got != control+" false false - - - - - -" {
+			t.Errorf("missing %s row = %q", control, got)
+		}
+	}
+}
+
 func TestOpenPTZNamesUnsupportedCamera(t *testing.T) {
 	oldResolve := ptzResolveDevice
 	oldSession := ptzOpenSession

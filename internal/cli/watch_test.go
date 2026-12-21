@@ -63,3 +63,13 @@ func TestActionTemplateDoesNotReinterpretCameraName(t *testing.T) {
 		t.Fatalf("template = %q, want %q", got, want)
 	}
 }
+
+func TestWatchRejectsNonFiniteThresholdBeforeCameraLookup(t *testing.T) {
+	for _, threshold := range []string{"NaN", "+Inf", "-Inf"} {
+		root := NewRootCommand("test")
+		root.SetArgs([]string{"watch", "--action", "echo", "--threshold", threshold})
+		if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "--threshold must be between 0 and 1") {
+			t.Fatalf("threshold %s: got %v", threshold, err)
+		}
+	}
+}

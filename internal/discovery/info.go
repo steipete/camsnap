@@ -19,8 +19,6 @@ type DeviceInfo struct {
 	Manufacturer string
 	Model        string
 	Firmware     string
-	Serial       string
-	HardwareID   string
 }
 
 // FetchDeviceInfo tries WS-Security UsernameToken first, then falls back to HTTP Basic.
@@ -69,8 +67,6 @@ type deviceInformation struct {
 	Manufacturer    string `xml:"Manufacturer"`
 	Model           string `xml:"Model"`
 	FirmwareVersion string `xml:"FirmwareVersion"`
-	SerialNumber    string `xml:"SerialNumber"`
-	HardwareID      string `xml:"HardwareId"`
 }
 
 // deviceInfoClientTimeout follows the caller's deadline. Five seconds
@@ -119,8 +115,6 @@ func doInfoRequest(ctx context.Context, client *http.Client, url, body, authHead
 		Manufacturer: strings.TrimSpace(envelope.Body.DeviceInformation.Manufacturer),
 		Model:        strings.TrimSpace(envelope.Body.DeviceInformation.Model),
 		Firmware:     strings.TrimSpace(envelope.Body.DeviceInformation.FirmwareVersion),
-		Serial:       strings.TrimSpace(envelope.Body.DeviceInformation.SerialNumber),
-		HardwareID:   strings.TrimSpace(envelope.Body.DeviceInformation.HardwareID),
 	}, nil
 }
 

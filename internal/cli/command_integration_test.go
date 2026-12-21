@@ -112,7 +112,7 @@ func TestSnapAdHocLocalDevice(t *testing.T) {
 }
 
 func TestCaptureCameraAndDeviceAreMutuallyExclusive(t *testing.T) {
-	t.Setenv("PATH", makeStubFFmpeg(t))
+	t.Setenv("PATH", "")
 	root := NewRootCommand("test")
 	root.SetArgs([]string{"snap", "saved", "--device", "0", "--out", filepath.Join(t.TempDir(), "snap.jpg")})
 	err := root.Execute()
@@ -122,7 +122,7 @@ func TestCaptureCameraAndDeviceAreMutuallyExclusive(t *testing.T) {
 }
 
 func TestLocalCaptureRejectsExplicitRTSPFlags(t *testing.T) {
-	t.Setenv("PATH", makeStubFFmpeg(t))
+	t.Setenv("PATH", "")
 	root := NewRootCommand("test")
 	root.SetArgs([]string{"snap", "--device", "0", "--rtsp-transport", "udp", "--out", filepath.Join(t.TempDir(), "snap.jpg")})
 	err := root.Execute()
@@ -134,7 +134,6 @@ func TestLocalCaptureRejectsExplicitRTSPFlags(t *testing.T) {
 func TestSnapNoFFmpeg(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cfgPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "camsnap", "config.yaml")
-	// write config with one camera
 	cfg := config.Config{
 		Cameras: []config.Camera{{
 			Name:          "cam",
@@ -151,7 +150,6 @@ func TestSnapNoFFmpeg(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 
-	// empty PATH to ensure ffmpeg not found
 	t.Setenv("PATH", "")
 	root := NewRootCommand("test")
 	root.SetArgs([]string{"--config", cfgPath, "snap", "cam", "--out", filepath.Join(t.TempDir(), "snap.jpg")})
@@ -160,37 +158,36 @@ func TestSnapNoFFmpeg(t *testing.T) {
 	}
 }
 
-func TestSnapCreatesTempFile(t *testing.T) {
+func TestCaptureTempOutput(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	cfgPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "camsnap", "config.yaml")
-	cfg := config.Config{
-		Cameras: []config.Camera{{
-			Name:     "cam",
-			Host:     "127.0.0.1",
-			Port:     554,
-			Protocol: "rtsp",
-			Username: "u",
-			Password: "p",
-		}},
+	t.Setenv("TMPDIR", t.TempDir())
+	dir, argsPath := makeRecordingStubFFmpeg(t)
+	t.Setenv("PATH", dir)
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := config.Save(cfgPath, config.Config{Cameras: []config.Camera{{Name: "cam", Host: "127.0.0.1"}}}); err != nil {
+		t.Fatal(err)
 	}
-	if err := config.Save(cfgPath, cfg); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
-
-	ffmpegPath := makeStubFFmpeg(t)
-	t.Setenv("PATH", ffmpegPath)
-
-	root := NewRootCommand("test")
-	var buf bytes.Buffer
-	root.SetOut(&buf)
-	root.SetArgs([]string{"--config", cfgPath, "snap", "cam"})
-	if err := root.Execute(); err != nil {
-		t.Fatalf("snap: %v", err)
-	}
-	out := buf.String()
-	path := extractTempPath(t, out)
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("expected temp snap file to exist: %v", err)
+	for _, tc := range []struct{ command, kind, extension string }{
+		{"snap", "snapshot", ".jpg"},
+		{"clip", "clip", ".mp4"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			var output bytes.Buffer
+			root := NewRootCommand("test")
+			root.SetOut(&output)
+			root.SetArgs([]string{"--config", cfgPath, tc.command, "cam"})
+			if err := root.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			args := readRecordedArgs(t, argsPath)
+			path := args[len(args)-1]
+			if filepath.Ext(path) != tc.extension || output.String() != "No --out provided, writing "+tc.kind+" to "+path+"\n" {
+				t.Fatalf("reported %q for output %q", output.String(), path)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -210,13 +207,7 @@ func TestSnapCustomPathIsNotDuplicated(t *testing.T) {
 		t.Fatalf("save config: %v", err)
 	}
 
-	dir := t.TempDir()
-	argsPath := filepath.Join(dir, "ffmpeg.args")
-	script := filepath.Join(dir, "ffmpeg")
-	content := []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >\"" + argsPath + "\"\nout=\"\"\nfor last in \"$@\"; do out=\"$last\"; done\n: >\"$out\"\nexit 0\n")
-	if err := os.WriteFile(script, content, 0o755); err != nil {
-		t.Fatalf("write stub ffmpeg: %v", err)
-	}
+	dir, argsPath := makeRecordingStubFFmpeg(t)
 	t.Setenv("PATH", dir)
 
 	root := NewRootCommand("test")
@@ -225,17 +216,7 @@ func TestSnapCustomPathIsNotDuplicated(t *testing.T) {
 		t.Fatalf("snap: %v", err)
 	}
 
-	args, err := os.ReadFile(argsPath)
-	if err != nil {
-		t.Fatalf("read ffmpeg args: %v", err)
-	}
-	got := string(args)
-	if !strings.Contains(got, "rtsp://127.0.0.1:554/av_stream/ch0") {
-		t.Fatalf("missing custom path in ffmpeg args: %s", got)
-	}
-	if strings.Contains(got, "/av_stream/av_stream/ch0") {
-		t.Fatalf("custom path was duplicated in ffmpeg args: %s", got)
-	}
+	assertArgsContainSequence(t, readRecordedArgs(t, argsPath), "-i", "rtsp://127.0.0.1:554/av_stream/ch0")
 }
 
 func TestSnapResolvesCameraDefaultsAndExplicitFlags(t *testing.T) {
@@ -274,17 +255,16 @@ func TestSnapResolvesCameraDefaultsAndExplicitFlags(t *testing.T) {
 	assertArgsContainSequence(t, args, "-i", "rtsp://127.0.0.1:554/stream1")
 }
 
-func TestRootVersionHelp(t *testing.T) {
-	root := NewRootCommand("test-version")
-	root.SetArgs([]string{"--version"})
-	if err := root.Execute(); err != nil {
-		t.Fatalf("--version: %v", err)
-	}
-
-	root = NewRootCommand("test-version")
+func TestRootHelp(t *testing.T) {
+	root := NewRootCommand("test")
+	var output bytes.Buffer
+	root.SetOut(&output)
 	root.SetArgs([]string{"--help"})
 	if err := root.Execute(); err != nil {
 		t.Fatalf("--help: %v", err)
+	}
+	if !strings.Contains(output.String(), "camsnap [command]") {
+		t.Fatalf("unexpected help: %s", output.String())
 	}
 }
 
@@ -307,61 +287,10 @@ func TestDiscoverNoDevices(t *testing.T) {
 }
 
 func TestWatchMissingAction(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	cfgPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "camsnap", "config.yaml")
-	cfg := config.Config{
-		Cameras: []config.Camera{{
-			Name:     "cam",
-			Host:     "127.0.0.1",
-			Username: "u",
-			Password: "p",
-		}},
-	}
-	if err := config.Save(cfgPath, cfg); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
 	root := NewRootCommand("test")
-	root.SetArgs([]string{"--config", cfgPath, "watch", "cam"})
-	if err := root.Execute(); err == nil {
-		t.Fatalf("expected error for missing action")
-	}
-}
-
-func TestClipTempOutput(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	cfgPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "camsnap", "config.yaml")
-	cfg := config.Config{
-		Cameras: []config.Camera{{
-			Name:          "cam",
-			Host:          "127.0.0.1",
-			Port:          554,
-			Protocol:      "rtsp",
-			Username:      "u",
-			Password:      "p",
-			RTSPTransport: "tcp",
-		}},
-	}
-	if err := config.Save(cfgPath, cfg); err != nil {
-		t.Fatalf("save config: %v", err)
-	}
-
-	ffmpegPath := makeStubFFmpeg(t)
-	t.Setenv("PATH", ffmpegPath)
-
-	root := NewRootCommand("test")
-	var buf bytes.Buffer
-	root.SetOut(&buf)
-	root.SetArgs([]string{"--config", cfgPath, "clip", "cam", "--dur", "1s", "--timeout", "2s"})
-
-	if err := root.Execute(); err != nil {
-		t.Fatalf("clip: %v", err)
-	}
-	path := extractTempPath(t, buf.String())
-	if info, err := os.Stat(path); err != nil {
-		t.Fatalf("expected temp clip file to exist: %v", err)
-	} else if info.Size() != 0 {
-		// stub ffmpeg writes empty file; size zero is expected. Any size is fine but should exist.
-		_ = info
+	root.SetArgs([]string{"watch", "cam"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "--action is required") {
+		t.Fatalf("missing action: %v", err)
 	}
 }
 
@@ -404,17 +333,6 @@ func TestClipResolvesAudioDefaultsAndExplicitFlags(t *testing.T) {
 	}
 }
 
-func makeStubFFmpeg(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	script := filepath.Join(dir, "ffmpeg")
-	content := []byte("#!/bin/sh\nout=\"\"\nfor last in \"$@\"; do\n\tout=\"$last\"\ndone\n: >\"$out\"\nexit 0\n")
-	if err := os.WriteFile(script, content, 0o755); err != nil {
-		t.Fatalf("write stub ffmpeg: %v", err)
-	}
-	return dir
-}
-
 func makeRecordingStubFFmpeg(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -451,20 +369,4 @@ func assertArgsContainSequence(t *testing.T, args []string, sequence ...string) 
 		}
 	}
 	t.Fatalf("ffmpeg args %v do not contain sequence %v", args, sequence)
-}
-
-func extractTempPath(t *testing.T, output string) string {
-	t.Helper()
-	lines := bytes.Split([]byte(output), []byte("\n"))
-	for _, l := range lines {
-		if bytes.Contains(l, []byte("writing")) {
-			parts := bytes.Fields(l)
-			if len(parts) > 0 {
-				// path is last token
-				return string(parts[len(parts)-1])
-			}
-		}
-	}
-	t.Fatalf("could not extract temp path from output: %s", output)
-	return ""
 }

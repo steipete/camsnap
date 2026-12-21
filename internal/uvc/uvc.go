@@ -20,12 +20,6 @@ const (
 
 const arcsecPerDegree = 3600
 
-const (
-	descriptorTypeClassInterface = 0x24
-	descriptorSubtypeVCHeader    = 0x01
-	descriptorSubtypeInputTerm   = 0x02
-)
-
 // ErrUnsupported reports that PTZ control is unavailable in this build.
 var ErrUnsupported = errors.New("uvc: PTZ control requires Linux V4L2 or a cgo-enabled macOS build")
 
@@ -183,34 +177,4 @@ func decodeZoom(buf []byte) (int32, error) {
 		return 0, fmt.Errorf("uvc: zoom payload is %d bytes, want 2", len(buf))
 	}
 	return int32(binary.LittleEndian.Uint16(buf)), nil
-}
-
-func parseCameraTerminalDescriptor(descriptors []byte) (unitID uint8, controls uint32, ok bool) {
-	if len(descriptors) < 7 || descriptors[0] < 7 || descriptors[1] != descriptorTypeClassInterface || descriptors[2] != descriptorSubtypeVCHeader {
-		return 0, 0, false
-	}
-
-	totalLength := int(binary.LittleEndian.Uint16(descriptors[5:7]))
-	if totalLength > len(descriptors) {
-		totalLength = len(descriptors)
-	}
-	for offset := 0; offset < totalLength; {
-		length := int(descriptors[offset])
-		if length == 0 || offset+length > totalLength {
-			return 0, 0, false
-		}
-		descriptor := descriptors[offset : offset+length]
-		if len(descriptor) >= 15 && descriptor[1] == descriptorTypeClassInterface && descriptor[2] == descriptorSubtypeInputTerm {
-			controlSize := int(descriptor[14])
-			if 15+controlSize > len(descriptor) {
-				return 0, 0, false
-			}
-			for i := 0; i < controlSize && i < 4; i++ {
-				controls |= uint32(descriptor[15+i]) << (8 * i)
-			}
-			return descriptor[3], controls, true
-		}
-		offset += length
-	}
-	return 0, 0, false
 }

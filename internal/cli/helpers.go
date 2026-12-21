@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -10,36 +12,38 @@ import (
 	"github.com/steipete/camsnap/internal/config"
 )
 
-func loadConfig(pathFlag string) (config.Config, string, error) {
-	var path string
-	var err error
-	if pathFlag != "" {
-		path = pathFlag
-	} else {
+func loadConfigFromFlag(cmd *cobra.Command) (config.Config, string, error) {
+	path, err := cmd.Flags().GetString("config")
+	if err != nil {
+		return config.Config{}, "", fmt.Errorf("read config flag: %w", err)
+	}
+	if path == "" {
 		path, err = config.DefaultConfigPath()
 		if err != nil {
 			return config.Config{}, "", err
 		}
 	}
 	cfg, err := config.Load(path)
+	return cfg, path, err
+}
+
+func captureOutput(cmd *cobra.Command, path, kind, extension string) (string, error) {
+	if path != "" {
+		return path, nil
+	}
+	tmp, err := os.CreateTemp("", "camsnap-*"+extension)
 	if err != nil {
-		return config.Config{}, "", err
+		return "", fmt.Errorf("create temp file: %w", err)
 	}
-	return cfg, path, nil
-}
-
-func saveConfig(path string, cfg config.Config) error {
-	if path == "" {
-		return fmt.Errorf("config path missing")
+	if err := tmp.Close(); err != nil {
+		return "", fmt.Errorf("close temp file: %w", err)
 	}
-	return config.Save(path, cfg)
-}
-
-func findCamera(cfg config.Config, name string) (config.Camera, bool) {
-	return config.FindCamera(cfg, name)
+	cmd.Printf("No --out provided, writing %s to %s\n", kind, tmp.Name())
+	return tmp.Name(), nil
 }
 
 type captureFlagValues struct {
+	cameraName   string
 	transport    string
 	stream       string
 	client       string
@@ -54,20 +58,59 @@ type captureFlagValues struct {
 	localBackend string
 }
 
-func (values captureFlagValues) overrides(cmd *cobra.Command) capture.Overrides {
+func (v *captureFlagValues) bind(cmd *cobra.Command, cameraHelp, backendHelp string) {
+	flags := cmd.Flags()
+	flags.StringVar(&v.cameraName, "camera", "", cameraHelp)
+	flags.StringVar(&v.rtspAuth, "rtsp-auth", "auto", "RTSP auth mode: auto|basic|digest")
+	flags.StringVar(&v.transport, "rtsp-transport", "tcp", "RTSP transport: tcp|udp")
+	flags.StringVar(&v.stream, "stream", "", "RTSP path segment (stream1 or stream2); ignored if --path is set")
+	flags.StringVar(&v.path, "path", "", "Custom RTSP path (overrides --stream), e.g., /Bfy... from UniFi Protect")
+	flags.StringVar(&v.device, "device", "", "Local video device index, name, or /dev/videoN path")
+	flags.IntVar(&v.framerate, "framerate", 30, "Local capture framerate")
+	flags.StringVar(&v.videoSize, "video-size", "", "Local capture size (e.g., 1280x720)")
+	flags.StringVar(&v.localBackend, "local-backend", "", backendHelp)
+}
+
+func (v captureFlagValues) resolve(cmd *cobra.Command, args []string, allowDefault bool) (capture.Options, string, error) {
+	cam, err := selectCaptureCamera(cmd, args, v.cameraName, v.device, allowDefault)
+	if err != nil {
+		return capture.Options{}, "", err
+	}
+	options, err := resolveCaptureOptions(cam, v.overrides(cmd))
+	if err != nil {
+		return capture.Options{}, "", err
+	}
+	if options.Kind == capture.KindRTSP {
+		if err := validateRTSPAuth(v.rtspAuth); err != nil {
+			return capture.Options{}, "", err
+		}
+	}
+	return options, cam.Name, nil
+}
+
+func validateRTSPAuth(mode string) error {
+	switch strings.ToLower(mode) {
+	case "", "auto", "basic", "digest":
+		return nil
+	default:
+		return fmt.Errorf("invalid --rtsp-auth (use auto|basic|digest)")
+	}
+}
+
+func (v captureFlagValues) overrides(cmd *cobra.Command) capture.Overrides {
 	return capture.Overrides{
-		Transport:    changedString(cmd, "rtsp-transport", values.transport),
-		Stream:       changedString(cmd, "stream", values.stream),
-		Client:       changedString(cmd, "rtsp-client", values.client),
-		Path:         changedString(cmd, "path", values.path),
-		RTSPAuth:     changedString(cmd, "rtsp-auth", values.rtspAuth),
-		NoAudio:      changedBool(cmd, "no-audio", values.noAudio),
-		AudioCodec:   changedString(cmd, "audio-codec", values.audioCodec),
-		Device:       changedString(cmd, "device", values.device),
-		Framerate:    changedInt(cmd, "framerate", values.framerate),
-		VideoSize:    changedString(cmd, "video-size", values.videoSize),
-		Warmup:       changedDuration(cmd, "warmup", values.warmup),
-		LocalBackend: changedString(cmd, "local-backend", values.localBackend),
+		Transport:    changed(cmd, "rtsp-transport", v.transport),
+		Stream:       changed(cmd, "stream", v.stream),
+		Client:       changed(cmd, "rtsp-client", v.client),
+		Path:         changed(cmd, "path", v.path),
+		RTSPAuth:     changed(cmd, "rtsp-auth", v.rtspAuth),
+		NoAudio:      changed(cmd, "no-audio", v.noAudio),
+		AudioCodec:   changed(cmd, "audio-codec", v.audioCodec),
+		Device:       changed(cmd, "device", v.device),
+		Framerate:    changed(cmd, "framerate", v.framerate),
+		VideoSize:    changed(cmd, "video-size", v.videoSize),
+		Warmup:       changed(cmd, "warmup", v.warmup),
+		LocalBackend: changed(cmd, "local-backend", v.localBackend),
 	}
 }
 
@@ -85,86 +128,48 @@ func resolveCaptureOptions(cam config.Camera, overrides capture.Overrides) (capt
 	return options, nil
 }
 
-func changedInt(cmd *cobra.Command, name string, value int) *int {
+func changed[T any](cmd *cobra.Command, name string, value T) *T {
 	if cmd.Flags().Changed(name) {
 		return &value
 	}
 	return nil
-}
-
-func changedDuration(cmd *cobra.Command, name string, value time.Duration) *time.Duration {
-	if cmd.Flags().Changed(name) {
-		return &value
-	}
-	return nil
-}
-
-func changedString(cmd *cobra.Command, name, value string) *string {
-	if cmd.Flags().Changed(name) {
-		return &value
-	}
-	return nil
-}
-
-func changedBool(cmd *cobra.Command, name string, value bool) *bool {
-	if cmd.Flags().Changed(name) {
-		return &value
-	}
-	return nil
-}
-
-// loadConfigFromFlag reads the persistent config flag off a command and loads the config.
-func loadConfigFromFlag(cmd *cobra.Command) (config.Config, string, error) {
-	cfgFlag, err := configPathFlag(cmd)
-	if err != nil {
-		return config.Config{}, "", err
-	}
-	cfg, path, err := loadConfig(cfgFlag)
-	if err != nil {
-		return config.Config{}, "", err
-	}
-	return cfg, path, nil
-}
-
-func selectCaptureCamera(cmd *cobra.Command, args []string, cameraName, device string) (config.Camera, string, error) {
-	return selectCaptureCameraWithDefault(cmd, args, cameraName, device, false)
 }
 
 var nativeDefaultCamera = findNativeDefaultCamera
 
-func selectCaptureCameraWithDefault(cmd *cobra.Command, args []string, cameraName, device string, useNativeDefault bool) (config.Camera, string, error) {
+func selectCaptureCamera(cmd *cobra.Command, args []string, cameraName, device string, useNativeDefault bool) (config.Camera, error) {
 	if cameraName == "" && len(args) > 0 {
 		cameraName = args[0]
 	}
 	if cameraName != "" && device != "" {
-		return config.Camera{}, "", fmt.Errorf("camera name and --device are mutually exclusive")
+		return config.Camera{}, fmt.Errorf("camera name and --device are mutually exclusive")
 	}
 	if cameraName == "" && device == "" {
 		if useNativeDefault {
 			defaultDevice, ok, err := nativeDefaultCamera()
 			if err != nil {
-				return config.Camera{}, "", err
+				return config.Camera{}, err
 			}
 			if ok {
 				cmd.PrintErrln(fmt.Sprintf("No camera specified; using default camera %q", defaultDevice.Name))
-				return config.Camera{Name: defaultDevice.Name, Protocol: "local", Device: defaultDevice.ID}, defaultDevice.Name, nil
+				return config.Camera{Name: defaultDevice.Name, Protocol: "local", Device: defaultDevice.ID}, nil
 			}
 		}
-		return config.Camera{}, "", fmt.Errorf("--camera or --device is required")
+		return config.Camera{}, fmt.Errorf("--camera or --device is required")
 	}
 	if device != "" {
-		return config.Camera{Name: device, Protocol: "local", Device: device}, device, nil
+		return config.Camera{Name: device, Protocol: "local", Device: device}, nil
 	}
 
 	cfg, _, err := loadConfigFromFlag(cmd)
 	if err != nil {
-		return config.Camera{}, "", err
+		return config.Camera{}, err
 	}
-	cam, ok := findCamera(cfg, cameraName)
+	cam, ok := config.FindCamera(cfg, cameraName)
 	if !ok {
-		return config.Camera{}, "", fmt.Errorf("camera %q not found", cameraName)
+		return config.Camera{}, fmt.Errorf("camera %q not found", cameraName)
 	}
-	return cam, cameraName, nil
+	return cam, nil
 }
 
 func findNativeDefaultCamera() (localDevice, bool, error) {
