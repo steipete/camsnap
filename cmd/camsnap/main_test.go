@@ -15,7 +15,7 @@ func TestRootVersionFlag(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatalf("--version execute: %v", err)
 	}
-	if buf.String() == "" {
-		t.Fatalf("expected version output")
+	if buf.String() != "test-version\n" {
+		t.Fatalf("version output = %q", buf.String())
 	}
 }

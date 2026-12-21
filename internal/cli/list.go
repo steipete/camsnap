@@ -13,11 +13,7 @@ func newListCmd() *cobra.Command {
 		Short: "List saved cameras",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sty := newStyler(cmd.OutOrStdout())
-			cfgFlag, err := configPathFlag(cmd)
-			if err != nil {
-				return err
-			}
-			cfg, _, err := loadConfig(cfgFlag)
+			cfg, _, err := loadConfigFromFlag(cmd)
 			if err != nil {
 				return err
 			}
@@ -25,7 +21,6 @@ func newListCmd() *cobra.Command {
 				cmd.Println(sty.Warn("No cameras saved. Add one with: camsnap add --name cam1 --host 192.168.1.50 --user tapo --pass secret"))
 				return nil
 			}
-			// deterministic order
 			sort.Slice(cfg.Cameras, func(i, j int) bool { return cfg.Cameras[i].Name < cfg.Cameras[j].Name })
 
 			for _, cam := range cfg.Cameras {
@@ -33,7 +28,6 @@ func newListCmd() *cobra.Command {
 					cmd.Printf("%-12s device=%s proto=local\n", cam.Name, cam.Device)
 					continue
 				}
-				// avoid printing password
 				auth := cam.Username
 				if auth != "" && cam.Password != "" {
 					auth += ":***"

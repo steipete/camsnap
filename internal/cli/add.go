@@ -53,16 +53,12 @@ func newAddCmd() *cobra.Command {
 				return fmt.Errorf("invalid --protocol (use rtsp|rtsps|local)")
 			}
 
-			cfgFlag, err := configPathFlag(cmd)
-			if err != nil {
-				return err
-			}
-			cfg, path, err := loadConfig(cfgFlag)
+			cfg, path, err := loadConfigFromFlag(cmd)
 			if err != nil {
 				return err
 			}
 			cfg, created := config.UpsertCamera(cfg, cam)
-			if err := saveConfig(path, cfg); err != nil {
+			if err := config.Save(path, cfg); err != nil {
 				return err
 			}
 			if created {

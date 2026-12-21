@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/muesli/termenv"
 	"github.com/spf13/cobra"
@@ -16,7 +15,7 @@ func NewRootCommand(version string) *cobra.Command {
 		Long:          colorizeLong(),
 		SilenceErrors: true,
 		SilenceUsage:  true,
-		Example:       exampleText(),
+		Example:       examples,
 	}
 
 	cmd.Version = version
@@ -41,26 +40,15 @@ func NewRootCommand(version string) *cobra.Command {
 	return cmd
 }
 
-func configPathFlag(cmd *cobra.Command) (string, error) {
-	path, err := cmd.Flags().GetString("config")
-	if err != nil {
-		return "", fmt.Errorf("read config flag: %w", err)
-	}
-	return path, nil
-}
-
-func exampleText() string {
-	var b strings.Builder
-	b.WriteString("  camsnap add --name kitchen --host 192.168.0.175 --user tapo --pass secret --rtsp-transport udp --stream stream2\n")
-	b.WriteString("  camsnap snap kitchen --out shot.jpg\n")
-	b.WriteString("  camsnap snap --device 0 --out webcam.jpg\n")
-	b.WriteString("  camsnap devices\n")
-	b.WriteString("  camsnap ptz status --device 0\n")
-	b.WriteString("  camsnap clip kitchen --dur 5s --no-audio --out clip.mp4\n")
-	b.WriteString("  camsnap watch kitchen --threshold 0.2 --cooldown 5s --json --action 'touch /tmp/motion'\n")
-	b.WriteString("  camsnap doctor --probe --rtsp-transport udp\n")
-	return b.String()
-}
+const examples = `  camsnap add --name kitchen --host 192.168.0.175 --user tapo --pass secret --rtsp-transport udp --stream stream2
+  camsnap snap kitchen --out shot.jpg
+  camsnap snap --device 0 --out webcam.jpg
+  camsnap devices
+  camsnap ptz status --device 0
+  camsnap clip kitchen --dur 5s --no-audio --out clip.mp4
+  camsnap watch kitchen --threshold 0.2 --cooldown 5s --json --action 'touch /tmp/motion'
+  camsnap doctor --probe --rtsp-transport udp
+`
 
 func colorizeLong() string {
 	p := termenv.ColorProfile()

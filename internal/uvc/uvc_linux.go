@@ -101,22 +101,6 @@ func (c *Controller) Status() (Status, error) {
 	return status, nil
 }
 
-// PanTiltRange returns the supported pan and tilt ranges.
-func (c *Controller) PanTiltRange() (Range, Range, error) {
-	if !c.Capabilities().PanTiltAbsolute {
-		return Range{}, Range{}, fmt.Errorf("camera has no writable absolute pan/tilt controls")
-	}
-	return c.controls[panID], c.controls[tiltID], nil
-}
-
-// ZoomRange returns the supported zoom range.
-func (c *Controller) ZoomRange() (Range, error) {
-	r, ok := c.controls[zoomID]
-	if !ok {
-		return Range{}, fmt.Errorf("camera has no writable absolute zoom control")
-	}
-	return r, nil
-}
 func (c *Controller) set(id uint32, value int32) (int32, error) {
 	r, ok := c.controls[id]
 	if !ok {

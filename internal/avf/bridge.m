@@ -348,6 +348,47 @@ static BOOL AVFCheckAuthorization(char **error_out) {
     return NO;
 }
 
+static AVCaptureSession *AVFPrepareSession(const char *device_id, AVCaptureVideoDataOutput **video_output, char **error_out) {
+    AVCaptureDevice *device = AVFFindDevice(device_id);
+    if (device == nil) {
+        AVFSetError(error_out, device_id == NULL || device_id[0] == '\0'
+            ? @"no default video capture device"
+            : @"video capture device not found");
+        return nil;
+    }
+
+    NSError *input_error = nil;
+    AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&input_error];
+    if (input == nil) {
+        AVFSetError(error_out, [NSString stringWithFormat:@"create device input: %@", input_error.localizedDescription]);
+        return nil;
+    }
+
+    AVCaptureSession *session = [[AVCaptureSession alloc] init];
+    AVCaptureVideoDataOutput *output = [[AVCaptureVideoDataOutput alloc] init];
+    output.alwaysDiscardsLateVideoFrames = YES;
+    output.videoSettings = @{
+        (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+    };
+
+    [session beginConfiguration];
+    if (![session canAddInput:input]) {
+        [session commitConfiguration];
+        AVFSetError(error_out, @"capture session rejected device input");
+        return nil;
+    }
+    [session addInput:input];
+    if (![session canAddOutput:output]) {
+        [session commitConfiguration];
+        AVFSetError(error_out, @"capture session rejected video output");
+        return nil;
+    }
+    [session addOutput:output];
+    [session commitConfiguration];
+    *video_output = output;
+    return session;
+}
+
 void *avf_open_session(const char *device_id, char **error_out) {
     @autoreleasepool {
         if (!AVFCheckAuthorization(error_out)) {
@@ -355,42 +396,11 @@ void *avf_open_session(const char *device_id, char **error_out) {
         }
 
         @try {
-            AVCaptureDevice *device = AVFFindDevice(device_id);
-            if (device == nil) {
-                AVFSetError(error_out, device_id == NULL || device_id[0] == '\0'
-                    ? @"no default video capture device"
-                    : @"video capture device not found");
+            AVCaptureVideoDataOutput *output = nil;
+            AVCaptureSession *session = AVFPrepareSession(device_id, &output, error_out);
+            if (session == nil) {
                 return NULL;
             }
-
-            NSError *input_error = nil;
-            AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&input_error];
-            if (input == nil) {
-                AVFSetError(error_out, [NSString stringWithFormat:@"create device input: %@", input_error.localizedDescription]);
-                return NULL;
-            }
-
-            AVCaptureSession *session = [[AVCaptureSession alloc] init];
-            AVCaptureVideoDataOutput *output = [[AVCaptureVideoDataOutput alloc] init];
-            output.alwaysDiscardsLateVideoFrames = YES;
-            output.videoSettings = @{
-                (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
-            };
-
-            [session beginConfiguration];
-            if (![session canAddInput:input]) {
-                [session commitConfiguration];
-                AVFSetError(error_out, @"capture session rejected device input");
-                return NULL;
-            }
-            [session addInput:input];
-            if (![session canAddOutput:output]) {
-                [session commitConfiguration];
-                AVFSetError(error_out, @"capture session rejected video output");
-                return NULL;
-            }
-            [session addOutput:output];
-            [session commitConfiguration];
 
             AVFStreamSession *stream = [[AVFStreamSession alloc] initWithSession:session output:output];
             [session startRunning];
@@ -453,42 +463,11 @@ int avf_capture_frame(const char *device_id, double warmup_seconds, const char *
         }
 
         @try {
-            AVCaptureDevice *device = AVFFindDevice(device_id);
-            if (device == nil) {
-                AVFSetError(error_out, device_id == NULL || device_id[0] == '\0'
-                    ? @"no default video capture device"
-                    : @"video capture device not found");
+            AVCaptureVideoDataOutput *output = nil;
+            AVCaptureSession *session = AVFPrepareSession(device_id, &output, error_out);
+            if (session == nil) {
                 return 0;
             }
-
-            NSError *input_error = nil;
-            AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:&input_error];
-            if (input == nil) {
-                AVFSetError(error_out, [NSString stringWithFormat:@"create device input: %@", input_error.localizedDescription]);
-                return 0;
-            }
-
-            AVCaptureSession *session = [[AVCaptureSession alloc] init];
-            AVCaptureVideoDataOutput *output = [[AVCaptureVideoDataOutput alloc] init];
-            output.alwaysDiscardsLateVideoFrames = YES;
-            output.videoSettings = @{
-                (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
-            };
-
-            [session beginConfiguration];
-            if (![session canAddInput:input]) {
-                [session commitConfiguration];
-                AVFSetError(error_out, @"capture session rejected device input");
-                return 0;
-            }
-            [session addInput:input];
-            if (![session canAddOutput:output]) {
-                [session commitConfiguration];
-                AVFSetError(error_out, @"capture session rejected video output");
-                return 0;
-            }
-            [session addOutput:output];
-            [session commitConfiguration];
 
             NSString *output_path = [NSString stringWithUTF8String:out_path];
             AVFFrameReceiver *receiver = [[AVFFrameReceiver alloc]

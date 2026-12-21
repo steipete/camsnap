@@ -18,7 +18,7 @@ func TestResolvePrecedence(t *testing.T) {
 		AudioCodec:    "opus",
 	}
 	tcp := "tcp"
-	stream := "stream3"
+	stream := "/stream3"
 	client := "ffmpeg"
 	noAudio := false
 	codec := "aac"
@@ -34,7 +34,7 @@ func TestResolvePrecedence(t *testing.T) {
 		t.Fatalf("Resolve: %v", err)
 	}
 
-	if got.Transport != "tcp" || got.Stream != "stream3" || got.Client != "ffmpeg" || got.NoAudio || got.AudioCodec != "aac" {
+	if got.Transport != "tcp" || got.Client != "ffmpeg" || got.NoAudio || got.AudioCodec != "aac" {
 		t.Fatalf("explicit values did not win: %#v", got)
 	}
 	if want := "rtsp://192.0.2.10:554/stream3"; got.URL != want {
@@ -129,7 +129,7 @@ func TestResolveCameraAndApplicationDefaults(t *testing.T) {
 				Host: "192.0.2.10", RTSPTransport: "udp", Stream: "stream2", RTSPClient: "gortsplib", NoAudio: true, AudioCodec: "pcm_alaw",
 			},
 			want: Options{
-				URL: "rtsp://192.0.2.10:554/stream2", Transport: "udp", Stream: "stream2", Client: "gortsplib", NoAudio: true, AudioCodec: "pcm_alaw",
+				URL: "rtsp://192.0.2.10:554/stream2", Transport: "udp", Client: "gortsplib", NoAudio: true, AudioCodec: "pcm_alaw",
 			},
 		},
 	}
@@ -148,14 +148,14 @@ func TestResolveCameraAndApplicationDefaults(t *testing.T) {
 }
 
 func TestResolvePathOverridesStream(t *testing.T) {
-	stream := "stream3"
+	stream := "/stream3"
 	cam := config.Camera{Host: "192.0.2.10", Path: "/token", Stream: "stream2"}
 
 	got, err := Resolve(cam, Overrides{Stream: &stream})
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if got.Path != "/token" || got.Stream != "" || got.URL != "rtsp://192.0.2.10:554/token" {
+	if got.URL != "rtsp://192.0.2.10:554/token" {
 		t.Fatalf("camera path did not override stream: %#v", got)
 	}
 }
@@ -168,7 +168,7 @@ func TestResolveExplicitEmptyPathClearsCameraPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if got.Path != "" || got.Stream != "stream2" || got.URL != "rtsp://192.0.2.10:554/stream2" {
+	if got.URL != "rtsp://192.0.2.10:554/stream2" {
 		t.Fatalf("explicit empty path did not clear camera path: %#v", got)
 	}
 }

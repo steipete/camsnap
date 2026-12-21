@@ -54,8 +54,6 @@ func defaultNativeDevice(devices []localDevice) (localDevice, bool) {
 	return localDevice{}, false
 }
 
-func nativeFFmpegFallbackSelector(device localDevice) string { return device.Name }
-
 func formatNativeDevices(devices []localDevice) string {
 	formatted := make([]string, len(devices))
 	for i, device := range devices {

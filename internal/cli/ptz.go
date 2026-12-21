@@ -78,8 +78,8 @@ func newPTZCmd() *cobra.Command {
 	cmd.PersistentFlags().BoolVar(&options.jsonOutput, "json", false, "Print PTZ status as JSON")
 	cmd.AddCommand(
 		newPTZStatusCmd(options),
-		newPTZGotoCmd(options),
-		newPTZMoveCmd(options),
+		newPTZMotionCmd(options, false),
+		newPTZMotionCmd(options, true),
 		newPTZHomeCmd(options),
 	)
 	return cmd
@@ -107,7 +107,7 @@ func newPTZStatusCmd(options *ptzOptions) *cobra.Command {
 	}
 }
 
-func newPTZGotoCmd(options *ptzOptions) *cobra.Command {
+func newPTZMotionCmd(options *ptzOptions, relative bool) *cobra.Command {
 	var pan, tilt, zoom float64
 	motion := &ptzMotionOptions{}
 	cmd := &cobra.Command{
@@ -121,36 +121,20 @@ func newPTZGotoCmd(options *ptzOptions) *cobra.Command {
 			return validatePTZTiming(motion)
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runPTZMotion(cmd, options, motion, false, pan, tilt, zoom)
+			return runPTZMotion(cmd, options, motion, relative, pan, tilt, zoom)
 		},
 	}
-	cmd.Flags().Float64Var(&pan, "pan", 0, "Absolute pan angle in degrees")
-	cmd.Flags().Float64Var(&tilt, "tilt", 0, "Absolute tilt angle in degrees")
-	cmd.Flags().Float64Var(&zoom, "zoom", 0, "Absolute zoom position as a percentage")
-	addPTZTimingFlags(cmd, motion)
-	return cmd
-}
-
-func newPTZMoveCmd(options *ptzOptions) *cobra.Command {
-	var pan, tilt, zoom float64
-	motion := &ptzMotionOptions{}
-	cmd := &cobra.Command{
-		Use:   "move",
-		Short: "Move by relative pan, tilt, or zoom deltas",
-		Args:  cobra.NoArgs,
-		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			if err := validatePTZMotionFlags(cmd, pan, tilt, zoom); err != nil {
-				return err
-			}
-			return validatePTZTiming(motion)
-		},
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runPTZMotion(cmd, options, motion, true, pan, tilt, zoom)
-		},
+	if relative {
+		cmd.Use = "move"
+		cmd.Short = "Move by relative pan, tilt, or zoom deltas"
+		cmd.Flags().Float64Var(&pan, "pan", 0, "Relative pan delta in degrees")
+		cmd.Flags().Float64Var(&tilt, "tilt", 0, "Relative tilt delta in degrees")
+		cmd.Flags().Float64Var(&zoom, "zoom", 0, "Relative zoom delta in percentage points")
+	} else {
+		cmd.Flags().Float64Var(&pan, "pan", 0, "Absolute pan angle in degrees")
+		cmd.Flags().Float64Var(&tilt, "tilt", 0, "Absolute tilt angle in degrees")
+		cmd.Flags().Float64Var(&zoom, "zoom", 0, "Absolute zoom position as a percentage")
 	}
-	cmd.Flags().Float64Var(&pan, "pan", 0, "Relative pan delta in degrees")
-	cmd.Flags().Float64Var(&tilt, "tilt", 0, "Relative tilt delta in degrees")
-	cmd.Flags().Float64Var(&zoom, "zoom", 0, "Relative zoom delta in percentage points")
 	addPTZTimingFlags(cmd, motion)
 	return cmd
 }
@@ -198,7 +182,7 @@ func newPTZHomeCmd(options *ptzOptions) *cobra.Command {
 				return fmt.Errorf("close PTZ control connection for camera %q before verification: %w", device.Name, err)
 			}
 			controller = nil
-			status, err = settlePTZMotion(cmd.Context(), ptzOpenController, device, target, motion)
+			status, err = settlePTZMotion(cmd.Context(), device, target, motion)
 			if err != nil {
 				return err
 			}
@@ -228,13 +212,7 @@ func validatePTZTiming(options *ptzMotionOptions) error {
 }
 
 func validatePTZMotionFlags(cmd *cobra.Command, pan, tilt, zoom float64) error {
-	changed := false
-	for _, flag := range []string{"pan", "tilt", "zoom"} {
-		if cmd.Flags().Changed(flag) {
-			changed = true
-		}
-	}
-	if !changed {
+	if !cmd.Flags().Changed("pan") && !cmd.Flags().Changed("tilt") && !cmd.Flags().Changed("zoom") {
 		return fmt.Errorf("at least one of --pan, --tilt, or --zoom is required")
 	}
 	for flag, value := range map[string]float64{"pan": pan, "tilt": tilt, "zoom": zoom} {
@@ -320,15 +298,15 @@ func runPTZMotion(cmd *cobra.Command, options *ptzOptions, motion *ptzMotionOpti
 		return fmt.Errorf("close PTZ control connection for camera %q before verification: %w", device.Name, err)
 	}
 	controller = nil
-	status, err = settlePTZMotion(cmd.Context(), ptzOpenController, device, target, motion)
+	status, err = settlePTZMotion(cmd.Context(), device, target, motion)
 	if err != nil {
 		return err
 	}
 	return writePTZStatus(cmd.OutOrStdout(), options.jsonOutput, makePTZStatusOutput(device, capabilities, status))
 }
 
-func settlePTZMotion(ctx context.Context, openController func(string) (ptzController, error), device localDevice, target ptzTarget, options *ptzMotionOptions) (uvc.Status, error) {
-	controller, err := openController(device.ID)
+func settlePTZMotion(ctx context.Context, device localDevice, target ptzTarget, options *ptzMotionOptions) (uvc.Status, error) {
+	controller, err := ptzOpenController(device.ID)
 	if err != nil {
 		return uvc.Status{}, fmt.Errorf("open fresh PTZ control connection for camera %q: %w", device.Name, err)
 	}
@@ -482,66 +460,32 @@ func writePTZStatus(output io.Writer, jsonOutput bool, status ptzStatusOutput) e
 	}
 	writer := tabwriter.NewWriter(output, 0, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(writer, "CONTROL\tABSOLUTE\tRELATIVE\tVALUE\tRAW\tMIN\tMAX\tRES\tDEFAULT")
-	writePTZRow(writer, "PAN", status.Capabilities.SupportsPan(), status.Capabilities.PanTiltRelative, angleValue(status.Pan), angleRaw(status.Pan), angleRange(status.Pan))
-	writePTZRow(writer, "TILT", status.Capabilities.SupportsTilt(), status.Capabilities.PanTiltRelative, angleValue(status.Tilt), angleRaw(status.Tilt), angleRange(status.Tilt))
-	writePTZRow(writer, "ZOOM", status.Capabilities.ZoomAbsolute, status.Capabilities.ZoomRelative, zoomValue(status.Zoom), zoomRaw(status.Zoom), zoomRange(status.Zoom))
+	writeAngleRow := func(name string, supported bool, angle *ptzAngleOutput) {
+		if angle == nil {
+			writePTZRow(writer, name, supported, status.Capabilities.PanTiltRelative, "-", 0, nil)
+			return
+		}
+		writePTZRow(writer, name, supported, status.Capabilities.PanTiltRelative, fmt.Sprintf("%.2f°", angle.Degrees), angle.Raw, &angle.Range)
+	}
+	writeAngleRow("PAN", status.Capabilities.SupportsPan(), status.Pan)
+	writeAngleRow("TILT", status.Capabilities.SupportsTilt(), status.Tilt)
+	if zoom := status.Zoom; zoom != nil {
+		writePTZRow(writer, "ZOOM", status.Capabilities.ZoomAbsolute, status.Capabilities.ZoomRelative, fmt.Sprintf("%.2f%%", zoom.Percent), zoom.Raw, &zoom.Range)
+	} else {
+		writePTZRow(writer, "ZOOM", status.Capabilities.ZoomAbsolute, status.Capabilities.ZoomRelative, "-", 0, nil)
+	}
 	if err := writer.Flush(); err != nil {
 		return fmt.Errorf("write PTZ table: %w", err)
 	}
 	return nil
 }
 
-func writePTZRow(writer io.Writer, control string, absolute, relative bool, value, raw string, valueRange *uvc.Range) {
-	minimum, maximum, resolution, defaultValue := "-", "-", "-", "-"
-	if valueRange != nil {
-		minimum = fmt.Sprint(valueRange.Min)
-		maximum = fmt.Sprint(valueRange.Max)
-		resolution = fmt.Sprint(valueRange.Res)
-		defaultValue = fmt.Sprint(valueRange.Def)
+func writePTZRow(writer io.Writer, control string, absolute, relative bool, value string, raw int32, r *uvc.Range) {
+	if r == nil {
+		_, _ = fmt.Fprintf(writer, "%s\t%t\t%t\t-\t-\t-\t-\t-\t-\n", control, absolute, relative)
+		return
 	}
-	_, _ = fmt.Fprintf(writer, "%s\t%t\t%t\t%s\t%s\t%s\t%s\t%s\t%s\n", control, absolute, relative, value, raw, minimum, maximum, resolution, defaultValue)
-}
-
-func angleValue(status *ptzAngleOutput) string {
-	if status == nil {
-		return "-"
-	}
-	return fmt.Sprintf("%.2f°", status.Degrees)
-}
-
-func angleRaw(status *ptzAngleOutput) string {
-	if status == nil {
-		return "-"
-	}
-	return fmt.Sprint(status.Raw)
-}
-
-func angleRange(status *ptzAngleOutput) *uvc.Range {
-	if status == nil {
-		return nil
-	}
-	return &status.Range
-}
-
-func zoomValue(status *ptzZoomOutput) string {
-	if status == nil {
-		return "-"
-	}
-	return fmt.Sprintf("%.2f%%", status.Percent)
-}
-
-func zoomRaw(status *ptzZoomOutput) string {
-	if status == nil {
-		return "-"
-	}
-	return fmt.Sprint(status.Raw)
-}
-
-func zoomRange(status *ptzZoomOutput) *uvc.Range {
-	if status == nil {
-		return nil
-	}
-	return &status.Range
+	_, _ = fmt.Fprintf(writer, "%s\t%t\t%t\t%s\t%d\t%d\t%d\t%d\t%d\n", control, absolute, relative, value, raw, r.Min, r.Max, r.Res, r.Def)
 }
 
 func addInt32(left, right int32) int32 {

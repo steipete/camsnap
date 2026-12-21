@@ -57,9 +57,7 @@ type Options struct {
 	Kind         Kind
 	URL          string
 	Transport    string
-	Stream       string
 	Client       string
-	Path         string
 	NoAudio      bool
 	AudioCodec   string
 	Device       string
@@ -91,30 +89,21 @@ func Resolve(cam config.Camera, overrides Overrides) (Options, error) {
 		return Options{}, fmt.Errorf("invalid --rtsp-transport (use tcp|udp)")
 	}
 
-	path := stringValue(overrides.Path, cam.Path, "")
-	stream := stringValue(overrides.Stream, cam.Stream, "")
-	if path != "" {
-		stream = ""
+	cam.Path = stringValue(overrides.Path, cam.Path, "")
+	if cam.Path == "" {
+		cam.Path = stringValue(overrides.Stream, cam.Stream, "")
 	}
-
-	resolvedCamera := cam
-	resolvedCamera.Path = path
-	url, err := rtsp.BuildURL(resolvedCamera)
+	url, err := rtsp.BuildURL(cam)
 	if err != nil {
 		return Options{}, err
-	}
-	if path == "" {
-		url = rtsp.ReplacePath(url, stream)
 	}
 
 	return Options{
 		Kind:       KindRTSP,
 		URL:        url,
 		Transport:  transport,
-		Stream:     stream,
 		Client:     stringValue(overrides.Client, cam.RTSPClient, defaultClient),
-		Path:       path,
-		NoAudio:    boolValue(overrides.NoAudio, cam.NoAudio),
+		NoAudio:    valueOr(overrides.NoAudio, cam.NoAudio),
 		AudioCodec: stringValue(overrides.AudioCodec, cam.AudioCodec, defaultAudioCodec),
 	}, nil
 }
@@ -128,11 +117,11 @@ func resolveLocal(cam config.Camera, overrides Overrides) (Options, error) {
 	if device == "" {
 		return Options{}, fmt.Errorf("local camera requires --device or a configured device")
 	}
-	framerate := intValue(overrides.Framerate, defaultFramerate)
+	framerate := valueOr(overrides.Framerate, defaultFramerate)
 	if framerate <= 0 {
 		return Options{}, fmt.Errorf("--framerate must be > 0")
 	}
-	warmup := durationValue(overrides.Warmup, defaultWarmup)
+	warmup := valueOr(overrides.Warmup, defaultWarmup)
 	if warmup <= 0 {
 		return Options{}, fmt.Errorf("--warmup must be > 0")
 	}
@@ -166,23 +155,9 @@ func stringValue(explicit *string, cameraValue, defaultValue string) string {
 	return defaultValue
 }
 
-func boolValue(explicit *bool, cameraValue bool) bool {
+func valueOr[T any](explicit *T, fallback T) T {
 	if explicit != nil {
 		return *explicit
 	}
-	return cameraValue
-}
-
-func intValue(explicit *int, defaultValue int) int {
-	if explicit != nil {
-		return *explicit
-	}
-	return defaultValue
-}
-
-func durationValue(explicit *time.Duration, defaultValue time.Duration) time.Duration {
-	if explicit != nil {
-		return *explicit
-	}
-	return defaultValue
+	return fallback
 }

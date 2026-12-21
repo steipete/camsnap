@@ -14,12 +14,6 @@ func (*Controller) Capabilities() Capabilities { return Capabilities{} }
 // Status reports that UVC control is unavailable in this build.
 func (*Controller) Status() (Status, error) { return Status{}, ErrUnsupported }
 
-// PanTiltRange reports that UVC control is unavailable in this build.
-func (*Controller) PanTiltRange() (Range, Range, error) { return Range{}, Range{}, ErrUnsupported }
-
-// ZoomRange reports that UVC control is unavailable in this build.
-func (*Controller) ZoomRange() (Range, error) { return Range{}, ErrUnsupported }
-
 // SetPanTilt reports that UVC control is unavailable in this build.
 func (*Controller) SetPanTilt(int32, int32) (int32, int32, error) { return 0, 0, ErrUnsupported }
 

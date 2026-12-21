@@ -35,8 +35,6 @@ const (
 type Device struct {
 	Address string // full XAddr
 	Host    string // host:port extracted from XAddr
-	Model   string
-	FW      string
 }
 
 // Discover performs a WS-Discovery probe for ONVIF devices.
@@ -159,8 +157,5 @@ func hostPort(addr string) string {
 	if err != nil {
 		return ""
 	}
-	if u.Host != "" {
-		return u.Host
-	}
-	return ""
+	return u.Host
 }

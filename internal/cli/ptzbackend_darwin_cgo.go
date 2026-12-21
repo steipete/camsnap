@@ -12,7 +12,7 @@ import (
 )
 
 func openNativePTZSession(ctx context.Context, uniqueID string) (io.Closer, error) {
-	if err := preflightNativeCamera(ctx, true, nil); err != nil {
+	if err := preflightNativeCamera(ctx, nil); err != nil {
 		return nil, err
 	}
 	session, err := avf.OpenSession(uniqueID)

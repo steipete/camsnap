@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	osexec "os/exec"
-	gort "runtime"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -17,22 +17,13 @@ import (
 )
 
 func newWatchCmd() *cobra.Command {
-	var cameraName string
+	var flags captureFlagValues
 	var action string
 	var threshold float64
 	var cooldown time.Duration
-	var runtime time.Duration
+	var duration time.Duration
 	var jsonOutput bool
 	var tmpl string
-	var authMode string
-	var transport string
-	var stream string
-	var path string
-	var device string
-	var framerate int
-	var videoSize string
-	var localBackend string
-
 	cmd := &cobra.Command{
 		Use:   "watch",
 		Short: "Run motion detection and execute an action",
@@ -40,39 +31,20 @@ func newWatchCmd() *cobra.Command {
 			if action == "" {
 				return fmt.Errorf("--action is required (e.g., \"say motion\" or \"touch /tmp/motion\")")
 			}
-			if threshold <= 0 || threshold >= 1 {
+			if !(threshold > 0 && threshold < 1) {
 				return fmt.Errorf("--threshold must be between 0 and 1 (e.g., 0.2)")
 			}
-			cam, selectedName, err := selectCaptureCamera(cmd, args, cameraName, device)
+			options, cameraName, err := flags.resolve(cmd, args, false)
 			if err != nil {
 				return err
-			}
-			cameraName = selectedName
-			options, err := resolveCaptureOptions(cam, (captureFlagValues{
-				transport:    transport,
-				stream:       stream,
-				path:         path,
-				rtspAuth:     authMode,
-				device:       device,
-				framerate:    framerate,
-				videoSize:    videoSize,
-				localBackend: localBackend,
-			}).overrides(cmd))
-			if err != nil {
-				return err
-			}
-			if options.Kind == capture.KindRTSP {
-				if _, ok := parseRTSPAuth(authMode); !ok {
-					return fmt.Errorf("invalid --rtsp-auth (use auto|basic|digest)")
-				}
 			}
 			if !mediaexec.HasBinary("ffmpeg") {
 				return fmt.Errorf("ffmpeg not found in PATH")
 			}
 			ctx := cmd.Context()
-			if runtime > 0 {
+			if duration > 0 {
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, runtime)
+				ctx, cancel = context.WithTimeout(ctx, duration)
 				defer cancel()
 			}
 
@@ -80,7 +52,7 @@ func newWatchCmd() *cobra.Command {
 			if options.Kind == capture.KindLocal {
 				return runLocalCapture(ctx, localCaptureRequest{operation: localWatch, options: options, threshold: threshold, onLine: onLine, notice: cmd.PrintErrln})
 			}
-			ffArgs, err := capture.WatchArgs(options, threshold, gort.GOOS)
+			ffArgs, err := capture.WatchArgs(options, threshold, runtime.GOOS)
 			if err != nil {
 				return err
 			}
@@ -88,22 +60,13 @@ func newWatchCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&cameraName, "camera", "", "Camera name to monitor")
+	flags.bind(cmd, "Camera name to monitor", "Local snapshot backend (native|ffmpeg; watch always uses ffmpeg)")
 	cmd.Flags().StringVar(&action, "action", "", "Command to execute when motion detected")
 	cmd.Flags().Float64Var(&threshold, "threshold", 0.2, "Scene change threshold (0-1, higher = less sensitive)")
 	cmd.Flags().DurationVar(&cooldown, "cooldown", 5*time.Second, "Cooldown between triggering actions")
-	cmd.Flags().DurationVar(&runtime, "duration", 0, "Optional max runtime (0 = until interrupted)")
+	cmd.Flags().DurationVar(&duration, "duration", 0, "Optional max runtime (0 = until interrupted)")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Log motion events as JSON lines")
 	cmd.Flags().StringVar(&tmpl, "action-template", "", "Optional template to build action command (placeholders: {camera},{score},{time})")
-	cmd.Flags().StringVar(&authMode, "rtsp-auth", "auto", "RTSP auth mode: auto|basic|digest")
-	cmd.Flags().StringVar(&transport, "rtsp-transport", "tcp", "RTSP transport: tcp|udp")
-	cmd.Flags().StringVar(&stream, "stream", "", "RTSP path segment (stream1 or stream2); ignored if --path is set")
-	cmd.Flags().StringVar(&path, "path", "", "Custom RTSP path (overrides --stream), e.g., /Bfy... from UniFi Protect")
-	cmd.Flags().StringVar(&device, "device", "", "Local video device index, name, or /dev/videoN path")
-	cmd.Flags().IntVar(&framerate, "framerate", 30, "Local capture framerate")
-	cmd.Flags().StringVar(&videoSize, "video-size", "", "Local capture size (e.g., 1280x720)")
-	cmd.Flags().StringVar(&localBackend, "local-backend", "", "Local snapshot backend (native|ffmpeg; watch always uses ffmpeg)")
-
 	return cmd
 }
 
@@ -122,34 +85,36 @@ func watchMotion(ctx context.Context, ffArgs []string, onLine func(string)) erro
 func motionLineHandler(ctx context.Context, cameraName string, cooldown time.Duration, action string, tmpl string, jsonOutput bool, cmd *cobra.Command) func(string) {
 	lastTrigger := time.Time{}
 	return func(line string) {
-		if score, ok := parseSceneScore(line); ok {
-			now := time.Now()
-			if lastTrigger.IsZero() || now.Sub(lastTrigger) >= cooldown {
-				lastTrigger = now
-				act := action
-				if tmpl != "" {
-					act = applyTemplate(tmpl, cameraName, score, now)
-				}
-				if jsonOutput {
-					cameraJSON, _ := json.Marshal(cameraName)
-					cmd.Printf("{\"event\":\"motion\",\"camera\":%s,\"score\":%.3f,\"time\":\"%s\"}\n", cameraJSON, score, now.Format(time.RFC3339Nano))
-				} else {
-					cmd.Printf("event=motion camera=%s score=%.3f action=%q time=%s\n", cameraName, score, act, now.Format(time.RFC3339Nano))
-				}
-				if err := runAction(ctx, act, score, now, cameraName); err != nil && ctx.Err() == nil {
-					cmd.PrintErrf("start motion action: %v\n", err)
-				}
-			}
+		score, ok := parseSceneScore(line)
+		if !ok {
+			return
+		}
+		now := time.Now()
+		if !lastTrigger.IsZero() && now.Sub(lastTrigger) < cooldown {
+			return
+		}
+		lastTrigger = now
+		act := action
+		if tmpl != "" {
+			act = applyTemplate(tmpl, cameraName, score, now)
+		}
+		if jsonOutput {
+			cameraJSON, _ := json.Marshal(cameraName)
+			cmd.Printf("{\"event\":\"motion\",\"camera\":%s,\"score\":%.3f,\"time\":\"%s\"}\n", cameraJSON, score, now.Format(time.RFC3339Nano))
+		} else {
+			cmd.Printf("event=motion camera=%s score=%.3f action=%q time=%s\n", cameraName, score, act, now.Format(time.RFC3339Nano))
+		}
+		if err := runAction(ctx, act, score, now, cameraName); err != nil && ctx.Err() == nil {
+			cmd.PrintErrf("start motion action: %v\n", err)
 		}
 	}
 }
 
 func parseSceneScore(line string) (float64, bool) {
-	idx := strings.Index(line, "scene_score=")
-	if idx < 0 || idx+12 >= len(line) {
+	_, part, ok := strings.Cut(line, "scene_score=")
+	if !ok {
 		return 0, false
 	}
-	part := line[idx+12:]
 	for i, r := range part {
 		if r != '.' && r != '-' && (r < '0' || r > '9') {
 			part = part[:i]

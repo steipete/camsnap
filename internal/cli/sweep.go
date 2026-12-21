@@ -100,7 +100,7 @@ func newSweepCmd() *cobra.Command {
 }
 
 func runSweep(cmd *cobra.Command, args []string, options *sweepOptions) error {
-	camera, _, err := selectCaptureCameraWithDefault(cmd, args, "", options.capture.device, true)
+	camera, err := selectCaptureCamera(cmd, args, "", options.capture.device, true)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func runSweep(cmd *cobra.Command, args []string, options *sweepOptions) error {
 		controller = nil
 
 		target := ptzTarget{pan: appliedPan, tilt: appliedTilt, checkPan: true, checkTilt: true}
-		observed, verificationErr := settlePTZMotion(cmd.Context(), ptzOpenController, device, target, &options.motion)
+		observed, verificationErr := settlePTZMotion(cmd.Context(), device, target, &options.motion)
 		if observed.Pan == nil || observed.Tilt == nil {
 			if verificationErr != nil {
 				return verificationErr

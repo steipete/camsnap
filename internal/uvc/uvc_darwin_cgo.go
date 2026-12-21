@@ -20,9 +20,7 @@ import (
 // UVC camera terminal control selectors (UVC 1.5, table A-12).
 const (
 	selZoomAbsolute    = 0x0B
-	selZoomRelative    = 0x0C
 	selPanTiltAbsolute = 0x0D
-	selPanTiltRelative = 0x0E
 )
 
 // UVC class-specific request codes (UVC 1.5, table A-8).
@@ -87,26 +85,6 @@ func (c *Controller) Status() (Status, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.statusLocked()
-}
-
-// PanTiltRange reads the ranges for the paired absolute pan and tilt control.
-func (c *Controller) PanTiltRange() (pan, tilt Range, err error) {
-	if c == nil {
-		return Range{}, Range{}, fmt.Errorf("uvc: controller is nil")
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.panTiltRangeLocked()
-}
-
-// ZoomRange reads the range for the absolute zoom control.
-func (c *Controller) ZoomRange() (Range, error) {
-	if c == nil {
-		return Range{}, fmt.Errorf("uvc: controller is nil")
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.zoomRangeLocked()
 }
 
 // SetPanTilt clamps and writes the paired absolute pan and tilt values.

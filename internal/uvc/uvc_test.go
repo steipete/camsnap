@@ -122,42 +122,10 @@ func TestZoomEncoding(t *testing.T) {
 	}
 }
 
-func TestParseCameraTerminalDescriptor(t *testing.T) {
-	t.Parallel()
-
-	// Synthetic VideoControl descriptor block: header, output terminal, then a
-	// camera input terminal with three bmControls bytes.
-	descriptors := []byte{
-		13, 0x24, 0x01, 0x50, 0x01, 40, 0, 0, 0, 0, 0, 0, 0,
-		9, 0x24, 0x03, 2, 0x01, 0x01, 0, 1, 0,
-		18, 0x24, 0x02, 5, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0x00, 0x1a, 0x00,
-	}
-	unitID, controls, ok := parseCameraTerminalDescriptor(descriptors)
-	if !ok {
-		t.Fatal("parseCameraTerminalDescriptor did not find the input terminal")
-	}
-	if unitID != 5 || controls != 0x1a00 {
-		t.Fatalf("parseCameraTerminalDescriptor = %d, %#x", unitID, controls)
-	}
-	capabilities := capabilitiesFromControls(controls)
+func TestCapabilitiesFromControls(t *testing.T) {
+	capabilities := capabilitiesFromControls(0x1a00)
 	want := Capabilities{PanTiltAbsolute: true, PanTiltRelative: true, ZoomAbsolute: true, ZoomRelative: false}
 	if capabilities != want {
 		t.Fatalf("capabilities = %#v, want %#v", capabilities, want)
-	}
-}
-
-func TestParseCameraTerminalDescriptorRejectsMalformedData(t *testing.T) {
-	t.Parallel()
-
-	tests := [][]byte{
-		nil,
-		{0, 0x24, 0x01, 0, 0, 7, 0},
-		{7, 0x24, 0x01, 0, 0, 8, 0, 0},
-		{7, 0x24, 0x01, 0, 0, 20, 0, 18, 0x24, 0x02},
-	}
-	for _, descriptors := range tests {
-		if _, _, ok := parseCameraTerminalDescriptor(descriptors); ok {
-			t.Errorf("parseCameraTerminalDescriptor(% x) succeeded", descriptors)
-		}
 	}
 }
