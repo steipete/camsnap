@@ -1,6 +1,6 @@
 {
   "name": "camsnap-scripts",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "scripts": {
     "camsnap": "go run ./cmd/camsnap",
