@@ -2,7 +2,7 @@
 
 ## 0.6.4 - Unreleased
 
-- Build with Go 1.27.5 and update the RTSP, media, and networking libraries. The minimum Go version remains 1.27.0.
+- Build with Go 1.27.5, update the RTSP, media, and networking libraries, and use Alpine 3.25 with ffmpeg 9 in Docker. The minimum Go version remains 1.27.0.
 
 ## 0.6.3 - 2026-11-15
 
