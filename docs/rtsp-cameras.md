@@ -11,7 +11,7 @@ The main compatibility controls are:
 | `--rtsp-transport` | `tcp`, `udp` | Select the RTSP transport. |
 | `--stream` | `stream1`, `stream2` | Select a conventional stream path. |
 | `--rtsp-client` | `ffmpeg`, `gortsplib` | Select the snapshot client. |
-| `--rtsp-auth` | `auto`, `basic`, `digest` | Override authentication preference. |
+| `--rtsp-auth` | `auto`, `basic`, `digest` | Accept a legacy mode value. The client negotiates authentication automatically. |
 | `--path` | camera-specific path | Replace the conventional stream path. |
 | `--no-audio` | flag | Remove audio from clips. |
 | `--audio-codec` | for example, `aac` | Transcode clip audio. |
@@ -24,7 +24,7 @@ camsnap add --name kitchen --host 192.168.1.50 \
   --rtsp-transport udp --stream stream2 --rtsp-client gortsplib
 ```
 
-Use the same controls directly with `snap`, `clip`, and `watch` to override a saved camera.
+Use `--rtsp-transport`, `--stream`, or `--path` with `snap`, `clip`, and `watch`. Of these three commands, only `snap` accepts `--rtsp-client`. Audio controls apply to `clip`. The `--rtsp-auth` flag is accepted on capture commands and `doctor` and cannot be saved with `add`.
 
 ## Tokenized stream paths
 
@@ -38,7 +38,7 @@ camsnap add --name living-room --host 192.168.1.1 --port 7447 \
 camsnap snap living-room --out living-room.jpg
 ```
 
-The command-specific `--path` flag overrides the stored path:
+The command-specific `--path` flag overrides the stored path. To select a conventional stream on a camera with a saved path, clear the path with `--path "" --stream stream2`.
 
 ```sh
 camsnap snap living-room --path Bfy47SNWz9n2WRrw --out living-room.jpg
