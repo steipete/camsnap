@@ -11,15 +11,28 @@ camsnap devices --json
 
 Official macOS builds use native AVFoundation and show `INDEX`, `ID`, `NAME`, and `DEFAULT`. A macOS device selector can be its unique ID, case-insensitive name, or listed integer index. Prefer the unique ID or name in saved configuration: native and ffmpeg device indices can differ, and indices can change when hardware is attached or removed.
 
-Linux queries V4L2 capture capabilities directly, listing nodes that permit read/write access and support streaming in either single-planar or multi-planar mode, excluding ISP subdevices and metadata/output nodes. Select a camera by `/dev/videoN`, its numeric node index, or a case-insensitive unambiguous card name. Stable `/dev/v4l/by-id/...` paths work for capture and PTZ and are preferable in saved configuration. macOS builds without cgo use ffmpeg-backed enumeration.
+macOS builds without cgo use ffmpeg-backed enumeration.
+
+## Linux and Omarchy
+
+Linux queries V4L2 capture capabilities directly, listing nodes that permit read/write access and support streaming in either single-planar or multi-planar mode, excluding ISP subdevices and metadata/output nodes. Select a camera by `/dev/videoN`, its numeric node index, or a case-insensitive unambiguous card name. Stable `/dev/v4l/by-id/...` paths work for capture and PTZ and are preferable in saved configuration.
+
+```sh
+camsnap snap --device 50 --out camera.jpg
+camsnap snap --device "Hardware ISP Camera" --out camera.jpg
+camsnap clip --device /dev/video50 --dur 2s --out camera.mp4
+camsnap ptz status --device /dev/video50
+```
+
+On Intel IPU systems, check that the V4L2 relay and camera HAL are working. If access is denied, inspect the node with `getfacl /dev/videoN` and check that the active user has camera access.
 
 ## Save a local camera
 
-On macOS, copy the stable ID from `camsnap devices`:
+For native snapshots, use the stable ID from `camsnap devices`. For clips and motion detection, use a device name recognized by both backends. Replace `Desk Camera` below with the name of your camera.
 
 ```sh
 camsnap add --name desk --protocol local \
-  --device '<avfoundation-unique-id>' --local-backend native
+  --device 'Desk Camera' --local-backend native
 camsnap snap desk --out desk.jpg
 camsnap clip desk --dur 5s --out desk.mp4
 camsnap watch desk --threshold 0.2 --action 'touch /tmp/camsnap-motion'
@@ -38,11 +51,11 @@ camsnap clip --device /dev/video0 --dur 5s --out webcam.mp4
 
 Bare `camsnap snap` selects the default local camera in a native macOS build and the first accessible V4L2 capture device on Linux. Explicitly selecting `--local-backend ffmpeg` requires a camera or device, as do `clip` and `watch`.
 
-Local snapshots warm up the camera before keeping the final frame so auto-exposure can settle. Local clips encode H.264 video without requesting microphone access. Linux capture uses wall-clock arrival timestamps so stale timestamps from a V4L2 relay do not break warmup or clip duration. If access is denied, inspect `getfacl /dev/videoN` and ensure your active desktop session has camera access.
+Local snapshots warm up the camera before keeping the final frame so auto-exposure can settle. Local clips encode H.264 video without requesting microphone access. Linux capture uses wall-clock arrival timestamps so stale timestamps from a V4L2 relay do not break warmup or clip duration.
 
 ## macOS Camera permission
 
-The signed native build requests Camera permission itself. camsnap validates the device selector first, so an invalid `--device` reports the available choices before macOS displays a permission prompt.
+The native build requests Camera permission itself. camsnap validates the device selector first, so an invalid `--device` reports the available choices before macOS displays a permission prompt.
 
 For terminal launches, grant Camera access to the launching terminal in **System Settings → Privacy & Security → Camera**. An SSH session cannot display the permission prompt; if access was previously denied, run the reset locally and retry from a local terminal:
 
@@ -88,7 +101,7 @@ camsnap sweep --device 0 --from 30 --to -30 --steps 5 \
   --out-dir reverse-panorama --fail-fast
 ```
 
-The start and end positions are clamped and snapped to the camera's reported pan range and resolution. `--tilt` sets a fixed, clamped tilt for every frame; when omitted, the sweep preserves the current tilt. `--steps` must be at least two and includes both endpoints. `--warmup` applies once before the first frame; `--video-size` and `--framerate` follow the existing native-snapshot behavior. Sweeps require the native backend because ffmpeg cannot capture from the same already-open AVFoundation stream.
+The start and end positions are clamped and snapped to the camera's reported pan range and resolution. `--tilt` sets a fixed, clamped tilt for every frame; when omitted, the sweep preserves the current tilt. `--steps` must be at least two and includes both endpoints. `--warmup` applies once before the first frame; the native session chooses the capture format and frame rate. Sweeps require the native backend because ffmpeg cannot capture from the same already-open AVFoundation stream.
 
 Each output directory contains stable names such as `step-000-pan--45.000.jpg` and `manifest.json`. The manifest includes the selected device, effective start/end/tilt angles, requested step count, and one entry per captured frame:
 

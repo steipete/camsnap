@@ -1,4 +1,4 @@
-# camsnap 📸 — Frame first, questions later.
+# camsnap
 
 [![CI](https://img.shields.io/github/actions/workflow/status/steipete/camsnap/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/steipete/camsnap/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/steipete/camsnap?style=flat-square)](https://github.com/steipete/camsnap/releases/latest)
@@ -8,17 +8,9 @@
 
 camsnap is a command-line tool for capturing snapshots and short clips from RTSP cameras, discovering ONVIF devices, and running motion-triggered shell actions. It also captures local webcams on macOS and Linux; Windows builds support network cameras.
 
-```console
-$ camsnap add --name kitchen --host 192.168.1.50 --user camera --pass 'camera-password'
-Added camera "kitchen"
-$ camsnap snap kitchen --out kitchen.jpg
-```
-
-Save a camera once, then address it by name for snapshots, clips, health checks, and motion detection.
-
 ## Install
 
-Homebrew is the smallest install path on macOS and Linux. The formula installs `ffmpeg` as a dependency.
+The Homebrew formula installs `ffmpeg` on macOS and Linux.
 
 ```sh
 brew install steipete/tap/camsnap
@@ -70,7 +62,7 @@ Run `camsnap <command> --help` for the complete flags and defaults.
 
 ### Clips
 
-camsnap copies the video stream when possible. Drop audio or transcode it to AAC when a camera's source audio is not MP4-compatible.
+For RTSP clips, camsnap copies the video stream and encodes audio as AAC by default. Use `--no-audio` for silent clips or `--audio-codec` to override a saved codec.
 
 ```sh
 camsnap clip kitchen --dur 5s --no-audio --out kitchen.mp4
@@ -129,7 +121,7 @@ On macOS, PTZ commands keep the selected camera streaming while reading or chang
 
 `sweep` is macOS-only and keeps one native capture session open across the entire arc and writes numbered JPEG frames plus `manifest.json`. The manifest records requested and observed pan/tilt for each frame; failed positions are retained and reported with a non-zero exit status. Add `--fail-fast` to stop after the first failed position, or `--json` to print the manifest.
 
-See [Local webcams](docs/local-webcams.md) for stable macOS device selectors, Camera permission behavior, UVC PTZ control and sweeps, Linux device paths, and backend selection.
+See [Local webcams](docs/local-webcams.md) for macOS permissions, stable device selectors, and backend selection. The [Linux and Omarchy examples](docs/local-webcams.md#linux-and-omarchy) cover V4L2 device paths and hardware controls.
 
 ## Platform support
 
@@ -148,40 +140,13 @@ macOS CI uses the Apple Silicon `xcode-27` runner, keeps a macOS 14 deployment t
 
 ```sh
 make build
-make lint
-make test
+make all
 ```
+
+`make all` formats, lints and tests the tree. Install `goimports` and `golangci-lint` before running it. For the release and tap checks, see the [release checklist](docs/RELEASING.md).
 
 `make build` embeds the Camera usage description and signs the binary on macOS. Run `go run ./cmd/camsnap --help` for an unsigned source invocation that does not access a local camera.
 
 ## License
 
 [MIT](LICENSE)
-
-## Linux and Omarchy cameras
-
-Install FFmpeg for capture. `camsnap devices --json` lists accessible V4L2 video
-capture nodes with their card names, device paths and numeric node indices; ISP
-subdevices and metadata/output nodes are excluded. For example:
-
-```sh
-camsnap snap --device 50 --out camera.jpg
-camsnap snap --device "Hardware ISP Camera" --out camera.jpg
-camsnap clip --device /dev/video50 --duration 2s --out camera.mp4
-camsnap ptz status --device /dev/video50
-```
-
-A device path (including `/dev/v4l/by-id/...`) is preferable for saved camera
-configuration. Numeric selectors refer to the kernel video node number, not the
-position in the list. Omitting the camera for `snap` uses the first accessible
-capture device on Linux. Name selection rejects ambiguous matches.
-
-PTZ uses standard writable V4L2 absolute pan, tilt and zoom controls; no separate
-USB access or cgo is required. Physical PTZ motion is not yet hardware-verified;
-please report your camera model, advertised controls, and motion results in a
-[GitHub issue](https://github.com/steipete/camsnap/issues).
-Cameras without these controls report that PTZ is
-unsupported. Camera access follows the active user's device ACLs; inspect them
-with `getfacl /dev/videoN` if capture is denied. Intel IPU cameras may be exposed
-through a system-managed V4L2 relay: the relay and its camera HAL dependencies
-must work before Camsnap can receive frames.
