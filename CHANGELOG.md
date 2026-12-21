@@ -1,9 +1,15 @@
 # Changelog
 
-## 0.6.4 - Unreleased
+## 0.6.5 - Unreleased
+
+## 0.6.4 - 2026-12-21
+
+**Highlights:** `watch` now rejects `NaN` motion thresholds immediately. Release builds include Go 1.27.5 security fixes for JSON, MIME, and HTTP.
 
 - Reject NaN motion thresholds before looking up a camera or starting ffmpeg.
 - Build with Go 1.27.5, update the RTSP, media, and networking libraries, and use Alpine 3.25 with ffmpeg 9 in Docker. The minimum Go version remains 1.27.0.
+
+Verify downloaded archives against `checksums.txt`.
 
 ## 0.6.3 - 2026-11-15
 
