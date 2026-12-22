@@ -30,3 +30,5 @@ node_modules/
 *.jpeg
 *.png
 *.mp4
+# README artwork, never captures
+!docs/assets/readme-banner-*.png
