@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -89,11 +90,8 @@ func helpTarget(root *cobra.Command, args []string) *cobra.Command {
 			// Cobra also accepts flags before the subcommand that defines them.
 			parent.InitDefaultHelpFlag()
 			scope, _, _ := parent.Find(args[i:])
-			flag := scope.Flag(strings.TrimPrefix(arg, "--"))
-			if len(arg) == 2 {
-				flag = scope.Flags().ShorthandLookup(arg[1:])
-			}
-			if flag != nil && flag.NoOptDefVal == "" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			flag := lookupFlag(scope, arg)
+			if flag != nil && flag.NoOptDefVal == "" && i+1 < len(args) && !startsOption(scope, args[i+1]) {
 				i++
 			}
 			continue
@@ -103,6 +101,25 @@ func helpTarget(root *cobra.Command, args []string) *cobra.Command {
 		}
 	}
 	return cmd
+}
+
+func lookupFlag(cmd *cobra.Command, name string) *pflag.Flag {
+	if long, ok := strings.CutPrefix(name, "--"); ok {
+		return cmd.Flag(long)
+	}
+	if len(name) == 2 && name[0] == '-' {
+		return cmd.Flags().ShorthandLookup(name[1:])
+	}
+	return nil
+}
+
+var longOption = regexp.MustCompile(`^--[A-Za-z][A-Za-z0-9-]*(=.*)?$`)
+
+// Reserve likely long-option typos, but only exact registered shorthands.
+// Passwords, names and signed numbers can all start with a dash.
+func startsOption(cmd *cobra.Command, arg string) bool {
+	name, _, _ := strings.Cut(arg, "=")
+	return arg == "--" || longOption.MatchString(arg) || lookupFlag(cmd, name) != nil
 }
 
 func validateArguments(cmd *cobra.Command, args []string) error {
@@ -143,8 +160,8 @@ func validateArguments(cmd *cobra.Command, args []string) error {
 			if i == len(args) {
 				return missingValue(flag)
 			}
-			if strings.HasPrefix(args[i], "--") || (flag.Value.Type() == "string" && strings.HasPrefix(args[i], "-")) {
-				return fmt.Errorf("--%[1]s needs a value. Use --%[1]s=value for a leading dash or put positional names after --", flag.Name)
+			if startsOption(cmd, args[i]) {
+				return fmt.Errorf("--%[1]s needs a value. Use --%[1]s=value to pass a literal flag as text", flag.Name)
 			}
 			err = check(flag, args[i])
 		}
@@ -159,5 +176,5 @@ func missingValue(flag *pflag.Flag) error {
 	if flag.Name == "config" {
 		return fmt.Errorf("--config needs a value. Supply a file path or omit --config to use the default config")
 	}
-	return fmt.Errorf("--%[1]s needs a value. Supply a nonblank value with --%[1]s=value", flag.Name)
+	return fmt.Errorf("--%[1]s needs a value. Supply a nonblank value after --%[1]s", flag.Name)
 }
