@@ -26,6 +26,30 @@ func TestBuildURL(t *testing.T) {
 	}
 }
 
+func TestBuildURLMixedCaseProtocol(t *testing.T) {
+	for _, tc := range []struct{ protocol, scheme string }{
+		{"RTSP", "rtsp"},
+		{"RtSpS", "rtsps"},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			cam := config.Camera{
+				Protocol: tc.protocol, Host: "127.0.0.1", Port: 8554,
+				Username: "Cam@Home", Path: "/Cam%2FA?Key=AbC",
+			}
+			got, err := BuildURL(cam)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := base.ParseURL(got); err != nil {
+				t.Fatalf("gortsplib rejected %s camera URL: %v", tc.protocol, err)
+			}
+			if want := tc.scheme + "://Cam%40Home@127.0.0.1:8554/Cam%2FA?Key=AbC"; got != want {
+				t.Fatalf("BuildURL = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestBuildURLInvalidProtocol(t *testing.T) {
 	cam := config.Camera{
 		Name:     "cam3",
