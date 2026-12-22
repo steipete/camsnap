@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"time"
@@ -30,22 +29,19 @@ func newClipCmd() *cobra.Command {
 			if !mediaexec.HasBinary("ffmpeg") {
 				return fmt.Errorf("ffmpeg not found in PATH")
 			}
-			output, err := captureOutput(cmd, outPath, "clip", ".mp4")
-			if err != nil {
-				return err
-			}
-
-			ctx, cancel := mediaexec.WithTimeout(context.Background(), timeout)
+			ctx, cancel := mediaexec.WithTimeout(cmd.Context(), timeout)
 			defer cancel()
-			if options.Kind == capture.KindLocal {
-				return runLocalCapture(ctx, localCaptureRequest{operation: localClip, options: options, output: output, duration: duration, notice: cmd.PrintErrln})
-			}
+			return withCaptureOutput(cmd, outPath, "clip", ".mp4", func(output string) error {
+				if options.Kind == capture.KindLocal {
+					return runLocalCapture(ctx, localCaptureRequest{operation: localClip, options: options, output: output, duration: duration, notice: cmd.PrintErrln})
+				}
 
-			ffArgs, err := capture.ClipArgs(options, duration, output, runtime.GOOS)
-			if err != nil {
-				return err
-			}
-			return mediaexec.RunFFmpeg(ctx, ffArgs...)
+				ffArgs, err := capture.ClipArgs(options, duration, output, runtime.GOOS)
+				if err != nil {
+					return err
+				}
+				return mediaexec.RunFFmpegClip(ctx, ffArgs...)
+			})
 		},
 	}
 

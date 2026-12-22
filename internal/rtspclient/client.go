@@ -4,7 +4,9 @@ package rtspclient
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"fmt"
+	"net"
 	"os/exec"
 	"sync"
 	"time"
@@ -17,8 +19,10 @@ import (
 	"github.com/pion/rtp"
 )
 
+const networkTimeout = 15 * time.Second
+
 // GrabFrameViaGort connects with gortsplib, reads until a random-access (IDR) frame, then pipes it to ffmpeg to save a JPEG.
-func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeout time.Duration) error {
+func GrabFrameViaGort(ctx context.Context, url, transport, outPath string) error {
 	if transport == "" {
 		transport = "udp"
 	}
@@ -31,8 +35,13 @@ func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeo
 	cl := &gortsplib.Client{
 		Scheme:       u.Scheme,
 		Host:         u.Host,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		ReadTimeout:  networkTimeout,
+		WriteTimeout: networkTimeout,
+		// Complete TLS during the cancellable dial instead of the first RTSP write.
+		DialTLSContext: (&tls.Dialer{}).DialContext,
+		ResolveIPAddr: func(_, host string) (*net.IPAddr, error) {
+			return resolveSourceIP(ctx, net.DefaultResolver, host)
+		},
 	}
 
 	switch transport {
@@ -46,22 +55,67 @@ func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeo
 		return fmt.Errorf("invalid transport %q", transport)
 	}
 
+	sampleData, err := readFrame(ctx, cl, u)
+	if ctx.Err() != nil {
+		return fmt.Errorf("capture RTSP frame: %w", ctx.Err())
+	}
+	if err != nil {
+		return err
+	}
+
+	// feed collected H264 to ffmpeg to produce jpeg
+	cmd := exec.CommandContext(ctx, "ffmpeg",
+		"-y", "-abort_on", "empty_output",
+		"-f", "h264",
+		"-i", "pipe:0",
+		"-frames:v", "1",
+		outPath,
+	)
+	cmd.Stdin = bytes.NewReader(sampleData)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg write frame: %w\n%s", err, string(out))
+	}
+	return nil
+}
+
+// gortsplib can receive a hostname in the UDP SETUP response.
+func resolveSourceIP(ctx context.Context, resolver *net.Resolver, host string) (*net.IPAddr, error) {
+	ctx, cancel := context.WithTimeout(ctx, networkTimeout)
+	defer cancel()
+	addrs, err := resolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	// Match net.ResolveIPAddr("ip", host) for dual-stack hostnames.
+	for i := range addrs {
+		if addrs[i].IP.To4() != nil {
+			return &addrs[i], nil
+		}
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("no IP address for %q", host)
+	}
+	return &addrs[0], nil
+}
+
+func readFrame(ctx context.Context, cl *gortsplib.Client, u *base.URL) ([]byte, error) {
 	if err := cl.Start(); err != nil {
-		return fmt.Errorf("start: %w", err)
+		return nil, fmt.Errorf("start: %w", err)
 	}
 	defer cl.Close()
-
-	ctxTimeout, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	// Closing the client interrupts blocking DESCRIBE, SETUP and PLAY calls.
+	stop := context.AfterFunc(ctx, cl.Close)
+	defer stop()
 
 	desc, _, err := cl.Describe(u)
 	if err != nil {
-		return fmt.Errorf("describe: %w", err)
+		return nil, fmt.Errorf("describe: %w", err)
 	}
 
 	medi, fmtH264 := findH264(desc.Medias)
 	if medi == nil || fmtH264 == nil {
-		return fmt.Errorf("no H264 track found")
+		return nil, fmt.Errorf("no H264 track found")
 	}
 
 	// ensure auth propagated to setup/play
@@ -70,12 +124,12 @@ func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeo
 	}
 
 	if _, err := cl.Setup(desc.BaseURL, medi, 0, 0); err != nil {
-		return fmt.Errorf("setup video: %w", err)
+		return nil, fmt.Errorf("setup video: %w", err)
 	}
 
 	dec, err := fmtH264.CreateDecoder()
 	if err != nil {
-		return fmt.Errorf("decoder: %w", err)
+		return nil, fmt.Errorf("decoder: %w", err)
 	}
 
 	sample := h264Sample{sps: bytes.Clone(fmtH264.SPS), pps: bytes.Clone(fmtH264.PPS)}
@@ -90,11 +144,8 @@ func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeo
 			return
 		default:
 		}
-		nalus, err := dec.Decode(pkt)
+		nalus, _, err := dec.Decode2(pkt)
 		if err != nil {
-			return
-		}
-		if len(nalus) == 0 {
 			return
 		}
 		sampleMu.Lock()
@@ -110,7 +161,7 @@ func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeo
 	})
 
 	if _, err := cl.Play(nil); err != nil {
-		return fmt.Errorf("play: %w", err)
+		return nil, fmt.Errorf("play: %w", err)
 	}
 
 	go func() {
@@ -119,32 +170,14 @@ func GrabFrameViaGort(ctx context.Context, url, transport, outPath string, timeo
 		}
 	}()
 
-	var sampleData []byte
 	select {
 	case <-done:
-		sampleMu.Lock()
-		sampleData = frame
-		sampleMu.Unlock()
+		return frame, nil
 	case err := <-errCh:
-		return fmt.Errorf("rtsp client: %w", err)
-	case <-ctxTimeout.Done():
-		return fmt.Errorf("timeout waiting for frame")
+		return nil, fmt.Errorf("rtsp client: %w", err)
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-
-	// feed collected H264 to ffmpeg to produce jpeg
-	cmd := exec.CommandContext(ctx, "ffmpeg",
-		"-y",
-		"-f", "h264",
-		"-i", "pipe:0",
-		"-frames:v", "1",
-		outPath,
-	)
-	cmd.Stdin = bytes.NewReader(sampleData)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("ffmpeg write frame: %w\n%s", err, string(out))
-	}
-	return nil
 }
 
 type h264Sample struct {

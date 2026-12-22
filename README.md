@@ -69,12 +69,12 @@ camsnap clip kitchen --dur 5s --no-audio --out kitchen.mp4
 camsnap clip kitchen --dur 5s --audio-codec aac --out kitchen.mp4
 ```
 
-When `--out` is omitted, `snap` and `clip` write to a temporary file and print its path.
-Clip durations accept fractional seconds, for example `--dur 250ms` or `--dur 1.5s`.
+When `--out` is omitted, `snap` and `clip` print the temporary file path and remove the file if capture fails.
+Clip durations accept fractional seconds, for example `--dur 250ms` or `--dur 1.5s`. A copied RTSP video needs a keyframe within that interval. If ffmpeg reports empty output or no video frames, try a longer clip.
 
 ### Motion actions
 
-`watch` uses ffmpeg scene-change detection and applies a cooldown between actions. Set `--threshold` to a finite number greater than 0 and less than 1.
+`watch` uses ffmpeg scene-change detection and applies a cooldown between actions. Set `--threshold` to a finite number greater than 0 and less than 1. The filter uses the full threshold precision, even when the event log rounds scores to three decimal places.
 
 ```sh
 camsnap watch kitchen --threshold 0.2 --cooldown 5s --json \

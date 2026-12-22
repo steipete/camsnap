@@ -49,6 +49,13 @@ func newAddCmd() *cobra.Command {
 				if cam.Port == 0 {
 					cam.Port = 554
 				}
+				options, err := capture.Resolve(cam, capture.Overrides{})
+				if err != nil {
+					return err
+				}
+				if err := validateRTSPClient(options.Client); err != nil {
+					return err
+				}
 			default:
 				return fmt.Errorf("invalid --protocol (use rtsp|rtsps|local)")
 			}

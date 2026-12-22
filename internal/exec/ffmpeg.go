@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -21,11 +22,40 @@ func RunFFmpeg(ctx context.Context, args ...string) error {
 	return err
 }
 
+// RunFFmpegClip also checks for audio-only output when the first keyframe arrives too late.
+func RunFFmpegClip(ctx context.Context, args ...string) error {
+	var progress strings.Builder
+	_, err := runFFmpeg(ctx, &progress, append([]string{"-progress", "pipe:1"}, args...)...)
+	if err != nil {
+		return err
+	}
+	// FFmpeg 4.2 supports empty_output but cannot check each stream separately.
+	var frames string
+	for line := range strings.SplitSeq(progress.String(), "\n") {
+		if count, ok := strings.CutPrefix(line, "frame="); ok {
+			frames = strings.TrimSpace(count)
+		}
+	}
+	if progress.Len() > 0 && (frames == "" || frames == "0") {
+		return fmt.Errorf("ffmpeg produced no video frames; try a longer --dur to include a keyframe")
+	}
+	return nil
+}
+
 // RunFFmpegWithOutput returns combined stdout/stderr output alongside error.
 func RunFFmpegWithOutput(ctx context.Context, args ...string) (string, error) {
+	return runFFmpeg(ctx, nil, args...)
+}
+
+func runFFmpeg(ctx context.Context, stdout io.Writer, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	output, err := cmd.CombinedOutput()
-	safeOutput := redactRTSPCredentials(string(output))
+	var output strings.Builder
+	if stdout == nil {
+		stdout = &output
+	}
+	cmd.Stdout, cmd.Stderr = stdout, &output
+	err := cmd.Run()
+	safeOutput := redactRTSPCredentials(output.String())
 	if err != nil {
 		safeArgs := make([]string, len(args))
 		for i, arg := range args {

@@ -2,6 +2,13 @@
 
 ## 0.6.5 - Unreleased
 
+- Honor `snap --timeout` during gortsplib RTSP and RTSPS setup and allow `--timeout 0` to wait for a frame without an overall deadline.
+- Fail when ffmpeg produces no video frames and remove temporary snapshot and clip files after capture errors.
+- Reject invalid RTSP clients, transports and ports before saving a camera, and warn when an unknown snapshot client falls back to ffmpeg.
+- Preserve the full `watch --threshold` value so sensitive settings and thresholds near 1 work as requested.
+- Declare the ONVIF device type namespace in discovery probes for cameras that require it.
+- Update the RTSP, media, YAML and terminal color libraries while keeping the existing configuration format.
+
 ## 0.6.4 - 2026-12-21
 
 **Highlights:** `watch` now rejects `NaN` motion thresholds immediately. Release builds include Go 1.27.5 security fixes for JSON, MIME, and HTTP.

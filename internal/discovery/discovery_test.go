@@ -2,7 +2,9 @@ package discovery
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
+	"fmt"
 	"strings"
 	"syscall"
 	"testing"
@@ -69,5 +71,18 @@ func TestParseProbeMatchError(t *testing.T) {
 	_, err := parseProbeMatch([]byte("garbage"))
 	if err == nil {
 		t.Fatalf("expected error for bad xml")
+	}
+}
+
+func TestProbeDeclaresONVIFDeviceType(t *testing.T) {
+	var probe struct {
+		Namespace string `xml:"xmlns dn,attr"`
+		Types     string `xml:"Body>Probe>Types"`
+	}
+	if err := xml.Unmarshal([]byte(fmt.Sprintf(probeTemplate, "test")), &probe); err != nil {
+		t.Fatal(err)
+	}
+	if probe.Types != "dn:NetworkVideoTransmitter" || probe.Namespace != "http://www.onvif.org/ver10/network/wsdl" {
+		t.Fatalf("invalid ONVIF device type: %+v", probe)
 	}
 }
