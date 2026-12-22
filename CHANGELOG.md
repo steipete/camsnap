@@ -2,7 +2,7 @@
 
 ## 0.6.6 - Unreleased
 
-- Reject blank arguments and honor help before running commands so an empty selector cannot capture from or move the wrong camera and a missing value cannot overwrite a saved camera with `--help`.
+- Reject blank arguments and honor help before running commands to prevent capturing from or moving the wrong camera and overwriting a saved camera with `--help`. Names, passwords and other values can still start with a dash.
 
 ## 0.6.5 - 2026-12-22
 

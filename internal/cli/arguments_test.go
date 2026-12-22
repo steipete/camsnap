@@ -84,6 +84,24 @@ func TestAddPreservesConfigOnBlankOverrideOrHelp(t *testing.T) {
 	}
 }
 
+func TestAddPreservesDashLeadingValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	root := NewRootCommand("test")
+	root.SetArgs([]string{"--config", path, "add", "--name", "- porch", "--host", "example.invalid",
+		"--user", "-name", "--pass", "-secret1"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam, ok := config.FindCamera(cfg, "- porch")
+	if !ok || cam.Username != "-name" || cam.Password != "-secret1" {
+		t.Fatal("dash-leading name or credentials changed on save")
+	}
+}
+
 func TestHelpRouting(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -168,10 +186,24 @@ func TestArgumentRegistry(t *testing.T) {
 				t.Errorf("%q: got help for %q, %v, want error containing %q", args, helped, err, want)
 			}
 		}
+		// Check token boundaries before pflag converts numbers and durations.
+		accept := func(args ...string) {
+			cases++
+			if err := validateArguments(cmd, args); err != nil {
+				t.Errorf("%s rejected %q: %v", cmd.CommandPath(), args, err)
+			}
+		}
 		check("blank argument", "")
 		check("blank argument", " \t")
 		check("blank argument", "--", " \t")
 		check("help", "target", "--help")
+		var names []string
+		cmd.Flags().VisitAll(func(f *pflag.Flag) {
+			names = append(names, "--"+f.Name)
+			if f.Shorthand != "" {
+				names = append(names, "-"+f.Shorthand)
+			}
+		})
 		cmd.Flags().VisitAll(func(f *pflag.Flag) {
 			options++
 			flag := "--" + f.Name
@@ -192,8 +224,18 @@ func TestArgumentRegistry(t *testing.T) {
 				check(want, flag+"= ", flag+"=1")
 				check(want, flag, "--")
 				check(empty, flag, "")
-				if f.Value.Type() == "string" {
-					check(want, flag, "--config", "next")
+				check(want, flag, "--unknown-flag")
+				check(want, flag, "--jsn=1")
+				for _, value := range []string{"-1.5", "-1001234567", "- first item", "-foo bar", "-5d", "- one\n- two", "--two words", "--custom=one\ntwo"} {
+					accept(flag, value)
+				}
+				for _, name := range names {
+					if name != "--help" && name != "-h" {
+						check(want, flag, name)
+					}
+					check(want, flag, name+"=value")
+					check(want, flag, name+"=one\ntwo")
+					accept(flag + "=" + name)
 				}
 			}
 		})
