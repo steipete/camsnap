@@ -18,6 +18,8 @@ The main compatibility controls are:
 
 `add` checks the RTSP client, transport, and port before replacing a saved camera. For compatibility with existing scripts and saved cameras, `snap` warns and continues with ffmpeg for unrecognized client names. Only the exact value `gortsplib` selects the H.264 client.
 
+Saved `protocol` values such as `RTSP` and `RtSpS` are case-insensitive. Credentials, paths, and query strings retain their original case.
+
 Save recurring controls with the camera:
 
 ```sh

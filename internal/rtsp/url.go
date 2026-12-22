@@ -30,15 +30,15 @@ func BuildURL(cam config.Camera) (string, error) {
 		}
 	}
 
-	proto := cam.Protocol
+	proto := strings.ToLower(cam.Protocol)
 	if proto == "" {
 		proto = "rtsp"
 	}
 
-	switch strings.ToLower(proto) {
+	switch proto {
 	case "rtsp", "rtsps":
 	default:
-		return "", fmt.Errorf("unsupported protocol %q", proto)
+		return "", fmt.Errorf("unsupported protocol %q", cam.Protocol)
 	}
 
 	path := cam.Path
