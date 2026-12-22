@@ -8,7 +8,7 @@ import (
 )
 
 // NewRootCommand wires the CLI tree.
-func NewRootCommand(version string) *cobra.Command {
+func NewRootCommand(version string) *RootCommand {
 	cmd := &cobra.Command{
 		Use:           "camsnap",
 		Short:         "camsnap captures frames and clips from RTSP cameras and local webcams",
@@ -37,7 +37,7 @@ func NewRootCommand(version string) *cobra.Command {
 		newVersionCmd(version),
 	)
 
-	return cmd
+	return &RootCommand{Command: cmd}
 }
 
 const examples = `  camsnap add --name kitchen --host 192.168.0.175 --user tapo --pass secret --rtsp-transport udp --stream stream2

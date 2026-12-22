@@ -2,6 +2,8 @@
 
 ## 0.6.6 - Unreleased
 
+- Reject blank arguments and honor help before running commands so an empty selector cannot capture from or move the wrong camera and a missing value cannot overwrite a saved camera with `--help`.
+
 ## 0.6.5 - 2026-12-22
 
 **Highlights:** Clips and snapshots now fail if the file contains no video. RTSP setup no longer ignores `snap --timeout`, and `--timeout 0` waits for a frame instead of failing immediately. Motion thresholds near 0 and 1 keep their precision, and `add` rejects invalid RTSP settings before saving them.

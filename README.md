@@ -58,7 +58,9 @@ camsnap stores configuration in `~/.config/camsnap/config.yaml`, or `$XDG_CONFIG
 | `sweep` | Capture verified frames across a local PTZ camera's pan arc. |
 | `doctor` | Check `ffmpeg`, connectivity, and optional capture probes. |
 
-Run `camsnap <command> --help` for the complete flags and defaults.
+Run `camsnap <command> --help` or `camsnap help <command>` for the complete flags and defaults. A standalone `--help` or `-h` anywhere before `--` shows help for the selected command, even where a value is missing. No camera command runs.
+
+Omit an option to use its default. Blank values and blank camera names are errors, with one exception for [clearing an RTSP path](docs/rtsp-cameras.md#tokenized-stream-paths). For text starting with a dash, use `--user=-name` or put a positional name after `--`, as in `camsnap snap -- -name`. Negative angles such as `--pan -10` still work.
 
 ### Clips
 
