@@ -370,3 +370,128 @@ func assertArgsContainSequence(t *testing.T, args []string, sequence ...string) 
 	}
 	t.Fatalf("ffmpeg args %v do not contain sequence %v", args, sequence)
 }
+
+func TestAddRejectsInvalidRTSPSettingsBeforeUpdate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	saved := config.Camera{Name: "cam", Host: "camera.test", Port: 8554}
+	if err := config.Save(path, config.Config{Cameras: []config.Camera{saved}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ flag, value string }{
+		{"--rtsp-client", "typo"},
+		{"--rtsp-transport", "http"},
+		{"--port", "-1"},
+		{"--port", "65536"},
+		{"--host", "[::1]:65536"},
+	} {
+		t.Run(tc.flag+"="+tc.value, func(t *testing.T) {
+			root := NewRootCommand("test")
+			root.SetArgs([]string{"--config", path, "add", "--name", "cam", "--host", "localhost", tc.flag, tc.value})
+			if err := root.Execute(); err == nil {
+				t.Error("invalid RTSP settings accepted")
+			}
+			cfg, err := config.Load(path)
+			if err != nil || len(cfg.Cameras) != 1 || cfg.Cameras[0] != saved {
+				t.Fatalf("existing camera changed: %+v, %v", cfg, err)
+			}
+		})
+	}
+}
+
+func TestSnapPreservesLegacyClientFallback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	cam := config.Camera{Name: "cam", Host: "localhost", RTSPClient: "GORTSPLIB"}
+	if err := config.Save(path, config.Config{Cameras: []config.Camera{cam}}); err != nil {
+		t.Fatal(err)
+	}
+	dir, argsPath := makeRecordingStubFFmpeg(t)
+	t.Setenv("PATH", dir)
+	for _, tc := range []struct {
+		client string
+		warn   bool
+	}{{"", true}, {"unknown", true}, {"ffmpeg", false}} {
+		var stderr bytes.Buffer
+		root := NewRootCommand("test")
+		root.SetErr(&stderr)
+		args := []string{"--config", path, "snap", "cam", "--out", filepath.Join(dir, "frame.jpg")}
+		if tc.client != "" {
+			args = append(args, "--rtsp-client", tc.client)
+		}
+		root.SetArgs(args)
+		if err := root.Execute(); err != nil {
+			t.Fatalf("snap %q: %v", tc.client, err)
+		}
+		assertArgsContainSequence(t, readRecordedArgs(t, argsPath), "-i", "rtsp://localhost:554/stream1")
+		if strings.Contains(stderr.String(), "using ffmpeg") != tc.warn {
+			t.Errorf("snap %q: unexpected diagnostic %q", tc.client, stderr.String())
+		}
+	}
+}
+
+func TestFailedCaptureOnlyRemovesTemporaryOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(dir, "config.yaml")
+	if err := config.Save(cfg, config.Config{Cameras: []config.Camera{{Name: "cam", Host: "localhost"}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"snap", "clip"} {
+		t.Run(command, func(t *testing.T) {
+			out := filepath.Join(tmp, "existing")
+			if err := os.WriteFile(out, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{nil, {"--out", out}} {
+				root := NewRootCommand("test")
+				root.SetArgs(append([]string{"--config", cfg, command, "cam"}, args...))
+				if err := root.Execute(); err == nil {
+					t.Fatal("expected capture failure")
+				}
+			}
+			if files, err := os.ReadDir(tmp); err != nil || len(files) != 1 || files[0].Name() != "existing" {
+				t.Fatalf("unexpected outputs after failure: %v, %v", files, err)
+			}
+		})
+	}
+}
+
+func TestRTSPClipChecksVideoProgress(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	cfg := filepath.Join(dir, "config.yaml")
+	if err := config.Save(cfg, config.Config{Cameras: []config.Camera{{Name: "cam", Host: "localhost"}}}); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+case " $* " in
+  *" empty_output_stream "*) exit 2 ;;
+  *" -progress pipe:1 "*) printf 'frame=0\nprogress=continue\nframe=%s\nprogress=end\n' "$FRAMES" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, frames := range []string{"0", "3"} {
+		t.Setenv("FRAMES", frames)
+		root := NewRootCommand("test")
+		root.SetArgs([]string{"--config", cfg, "clip", "cam", "--out", filepath.Join(dir, "clip.mp4")})
+		err := root.Execute()
+		if frames == "0" && (err == nil || !strings.Contains(err.Error(), "no video frames")) {
+			t.Errorf("expected empty video error, got %v", err)
+		}
+		if frames == "3" && err != nil {
+			t.Errorf("valid video: %v", err)
+		}
+	}
+}

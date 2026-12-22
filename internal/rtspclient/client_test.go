@@ -3,6 +3,8 @@ package rtspclient
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net"
 	"reflect"
 	"testing"
 	"time"
@@ -77,7 +79,7 @@ func TestGrabFrameViaGortBadURL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
-	err := GrabFrameViaGort(ctx, "rtsp://127.0.0.1:0/stream1", "udp", t.TempDir()+"/out.jpg", 500*time.Millisecond)
+	err := GrabFrameViaGort(ctx, "rtsp://127.0.0.1:0/stream1", "udp", t.TempDir()+"/out.jpg")
 	if err == nil {
 		t.Fatalf("expected error on invalid url/connection")
 	}
@@ -87,8 +89,49 @@ func TestGrabFrameViaGortInvalidTransport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
-	err := GrabFrameViaGort(ctx, "rtsp://127.0.0.1:0/stream1", "invalid", t.TempDir()+"/out.jpg", 500*time.Millisecond)
+	err := GrabFrameViaGort(ctx, "rtsp://127.0.0.1:0/stream1", "invalid", t.TempDir()+"/out.jpg")
 	if err == nil {
 		t.Fatalf("expected error on invalid transport")
+	}
+}
+
+func TestGrabFrameCancelsStalledHandshake(t *testing.T) {
+	for _, scheme := range []string{"rtsp", "rtsps"} {
+		t.Run(scheme, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			result := make(chan error, 1)
+			out := t.TempDir() + "/out.jpg"
+			go func() {
+				result <- GrabFrameViaGort(ctx, scheme+"://"+ln.Addr().String()+"/stream1", "tcp", out)
+			}()
+			select {
+			case err := <-result:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("expected deadline error during handshake, got %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("silent RTSP server outlived the snapshot deadline")
+			}
+		})
+	}
+}
+
+func TestUDPSourceLookupHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		cancel()
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	_, err := resolveSourceIP(ctx, resolver, "camera.invalid.")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled lookup, got %v", err)
 	}
 }

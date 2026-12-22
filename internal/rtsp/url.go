@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/steipete/camsnap/internal/config"
@@ -84,6 +85,13 @@ func HostPort(cam config.Camera) (string, error) {
 			port = defaultPort
 		}
 		host = net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	}
+	_, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return "", fmt.Errorf("invalid RTSP host: %w", err)
+	}
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return "", fmt.Errorf("invalid RTSP port (use 1-65535)")
 	}
 	return host, nil
 }

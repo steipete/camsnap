@@ -16,6 +16,8 @@ The main compatibility controls are:
 | `--no-audio` | flag | Remove audio from clips. |
 | `--audio-codec` | for example, `aac` | Transcode clip audio. |
 
+`add` checks the RTSP client, transport, and port before replacing a saved camera. For compatibility with existing scripts and saved cameras, `snap` warns and continues with ffmpeg for unrecognized client names. Only the exact value `gortsplib` selects the H.264 client.
+
 Save recurring controls with the camera:
 
 ```sh
@@ -46,7 +48,7 @@ camsnap clip living-room --path Bfy47SNWz9n2WRrw --dur 5s \
   --out living-room.mp4
 ```
 
-Increase `--timeout` when a stream needs longer to deliver its first keyframe.
+The `snap --timeout` deadline covers RTSP and RTSPS connection setup, the wait for a frame, and image encoding. Increase it when a stream needs longer to deliver its first keyframe. Set `--timeout 0` to disable the overall deadline. The RTSP client can still time out on network inactivity.
 
 With `--rtsp-client gortsplib`, snapshots use the first H.264 keyframe and the camera's session or in-stream codec parameters. Other video codecs require the ffmpeg client.
 
@@ -62,7 +64,7 @@ Capture failures redact RTSP credentials before printing ffmpeg diagnostics.
 
 ## IPv6 hosts and discovery
 
-`discover` suggestions omit the ONVIF service port because it is independent of the RTSP port. `add` defaults to RTSP port 554; pass `--port` when the camera uses a different one.
+`discover` declares the ONVIF network namespace for cameras that check the device type in discovery probes. Its suggestions omit the ONVIF service port because it is independent of the RTSP port. `add` defaults to RTSP port 554; pass `--port` when the camera uses a different one.
 
 Use a bare IPv6 address with a separate port, such as `--host '2001:db8::1' --port 8554`. Link-local addresses need the local interface scope, for example `--host 'fe80::1%en0'`. Store the raw scope delimiter `%` in `--host`; camsnap escapes it when building the RTSP URL.
 

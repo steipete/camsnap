@@ -160,14 +160,16 @@ func probeRTSP(args []string, timeout time.Duration, authMode string) error {
 		return err
 	}
 
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := range 3 {
+		if attempt > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
 		ctx, cancel := mediaexec.WithTimeout(context.Background(), timeout)
 		lastOut, lastErr = mediaexec.RunFFmpegWithOutput(ctx, args...)
 		cancel()
 		if lastErr == nil {
 			return nil
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	class := mediaexec.ClassifyError(lastOut)
 	return fmt.Errorf("%s (%s)", lastErr, class)

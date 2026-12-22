@@ -27,19 +27,24 @@ func loadConfigFromFlag(cmd *cobra.Command) (config.Config, string, error) {
 	return cfg, path, err
 }
 
-func captureOutput(cmd *cobra.Command, path, kind, extension string) (string, error) {
+func withCaptureOutput(cmd *cobra.Command, path, kind, extension string, run func(string) error) error {
 	if path != "" {
-		return path, nil
+		return run(path)
 	}
 	tmp, err := os.CreateTemp("", "camsnap-*"+extension)
 	if err != nil {
-		return "", fmt.Errorf("create temp file: %w", err)
+		return fmt.Errorf("create temp file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("close temp file: %w", err)
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("close temp file: %w", err)
 	}
 	cmd.Printf("No --out provided, writing %s to %s\n", kind, tmp.Name())
-	return tmp.Name(), nil
+	if err := run(tmp.Name()); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return nil
 }
 
 type captureFlagValues struct {
@@ -86,6 +91,15 @@ func (v captureFlagValues) resolve(cmd *cobra.Command, args []string, allowDefau
 		}
 	}
 	return options, cam.Name, nil
+}
+
+func validateRTSPClient(client string) error {
+	switch client {
+	case "", "ffmpeg", "gortsplib":
+		return nil
+	default:
+		return fmt.Errorf("invalid --rtsp-client (use ffmpeg|gortsplib)")
+	}
 }
 
 func validateRTSPAuth(mode string) error {

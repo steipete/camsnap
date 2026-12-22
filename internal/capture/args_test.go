@@ -1,7 +1,9 @@
 package capture
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -9,7 +11,7 @@ import (
 func TestSnapArgs(t *testing.T) {
 	options := Options{URL: "rtsp://camera.test/stream2", Transport: "udp"}
 	want := []string{
-		"-y", "-rtsp_transport", "udp", "-i", "rtsp://camera.test/stream2",
+		"-y", "-abort_on", "empty_output", "-rtsp_transport", "udp", "-i", "rtsp://camera.test/stream2",
 		"-frames:v", "1", "-q:v", "2", "shot.jpg",
 	}
 	got, err := SnapArgs(options, "shot.jpg", "darwin")
@@ -31,7 +33,7 @@ func TestClipArgs(t *testing.T) {
 			name:    "audio codec",
 			options: Options{URL: "rtsp://camera.test/stream1", Transport: "tcp", AudioCodec: "aac"},
 			want: []string{
-				"-y", "-rtsp_transport", "tcp", "-i", "rtsp://camera.test/stream1",
+				"-y", "-abort_on", "empty_output", "-rtsp_transport", "tcp", "-i", "rtsp://camera.test/stream1",
 				"-t", "5", "-c:v", "copy", "-c:a", "aac", "clip.mp4",
 			},
 		},
@@ -39,7 +41,7 @@ func TestClipArgs(t *testing.T) {
 			name:    "no audio",
 			options: Options{URL: "rtsp://camera.test/stream1", Transport: "udp", NoAudio: true},
 			want: []string{
-				"-y", "-rtsp_transport", "udp", "-i", "rtsp://camera.test/stream1",
+				"-y", "-abort_on", "empty_output", "-rtsp_transport", "udp", "-i", "rtsp://camera.test/stream1",
 				"-t", "5", "-c:v", "copy", "-an", "clip.mp4",
 			},
 		},
@@ -63,7 +65,7 @@ func TestWatchArgs(t *testing.T) {
 	want := []string{
 		"-hide_banner", "-loglevel", "info", "-rtsp_transport", "udp",
 		"-i", "rtsp://camera.test/stream2", "-an", "-sn", "-dn",
-		"-vf", "select='gt(scene\\,0.200)',metadata=print", "-f", "null", "-",
+		"-vf", "select='gt(scene\\,0.2)',metadata=print", "-f", "null", "-",
 	}
 	got, err := WatchArgs(options, 0.2, "darwin")
 	if err != nil {
@@ -149,7 +151,7 @@ func TestLocalCommandArgs(t *testing.T) {
 		t.Fatalf("SnapArgs: %v", err)
 	}
 	wantSnap := []string{
-		"-y", "-f", "avfoundation", "-framerate", "30", "-video_size", "1920x1080", "-i", "0",
+		"-y", "-abort_on", "empty_output", "-f", "avfoundation", "-framerate", "30", "-video_size", "1920x1080", "-i", "0",
 		"-t", "1.5", "-update", "1", "-q:v", "2", "shot.jpg",
 	}
 	if !reflect.DeepEqual(snap, wantSnap) {
@@ -161,7 +163,7 @@ func TestLocalCommandArgs(t *testing.T) {
 		t.Fatalf("ClipArgs: %v", err)
 	}
 	wantClip := []string{
-		"-y", "-use_wallclock_as_timestamps", "1", "-f", "v4l2", "-framerate", "30", "-video_size", "1920x1080", "-i", "0", "-t", "5",
+		"-y", "-abort_on", "empty_output", "-use_wallclock_as_timestamps", "1", "-f", "v4l2", "-framerate", "30", "-video_size", "1920x1080", "-i", "0", "-t", "5",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-movflags", "+faststart", "-an", "clip.mp4",
 	}
 	if !reflect.DeepEqual(clip, wantClip) {
@@ -174,7 +176,7 @@ func TestLocalCommandArgs(t *testing.T) {
 	}
 	wantWatch := []string{
 		"-hide_banner", "-loglevel", "info", "-f", "avfoundation", "-framerate", "30", "-video_size", "1920x1080", "-i", "0",
-		"-an", "-sn", "-dn", "-vf", "select='gt(scene\\,0.200)',metadata=print", "-f", "null", "-",
+		"-an", "-sn", "-dn", "-vf", "select='gt(scene\\,0.2)',metadata=print", "-f", "null", "-",
 	}
 	if !reflect.DeepEqual(watch, wantWatch) {
 		t.Fatalf("WatchArgs = %#v, want %#v", watch, wantWatch)
@@ -185,5 +187,18 @@ func TestInputArgsRejectsUnsupportedOS(t *testing.T) {
 	_, err := InputArgs(Options{Kind: KindLocal, Device: "camera", Framerate: 30}, "windows")
 	if err == nil || err.Error() != "local webcam capture is unsupported on windows" {
 		t.Fatalf("InputArgs error = %v", err)
+	}
+}
+
+func TestWatchPreservesThresholdPrecision(t *testing.T) {
+	for _, threshold := range []float64{0.0001, 0.12345, 0.9999} {
+		args, err := WatchArgs(Options{}, threshold, "linux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("gt(scene\\,%v)", threshold)
+		if !strings.Contains(strings.Join(args, " "), want) {
+			t.Errorf("threshold %v rounded in %v", threshold, args)
+		}
 	}
 }

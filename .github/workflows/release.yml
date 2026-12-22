@@ -165,7 +165,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: latest
+          version: "~> v2"
           # Signing hooks temporarily change the shared user keychain search list.
           args: release --clean --parallelism 1 --config /tmp/.goreleaser.yaml
         env:
@@ -184,7 +184,7 @@ jobs:
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: latest
+          version: "~> v2"
           args: release --clean --snapshot --parallelism 1 --config /tmp/.goreleaser.yaml
 
       - name: Upload dry-run archives

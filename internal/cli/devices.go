@@ -101,8 +101,7 @@ func enumerateLocalDevices(goos string) ([]localDevice, error) {
 	case "darwin":
 		output, err := exec.Command("ffmpeg", "-f", "avfoundation", "-list_devices", "true", "-i", "").CombinedOutput()
 		if err != nil {
-			var exitError *exec.ExitError
-			if !errors.As(err, &exitError) {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 				return nil, fmt.Errorf("list avfoundation devices: %w", err)
 			}
 		}
@@ -117,7 +116,7 @@ func enumerateLocalDevices(goos string) ([]localDevice, error) {
 func parseAVFoundationDevices(stderr string) []localDevice {
 	devices := make([]localDevice, 0)
 	inVideoSection := false
-	for _, line := range strings.Split(stderr, "\n") {
+	for line := range strings.SplitSeq(stderr, "\n") {
 		lower := strings.ToLower(line)
 		switch {
 		case strings.Contains(lower, "avfoundation video devices:"):

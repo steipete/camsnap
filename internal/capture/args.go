@@ -38,7 +38,7 @@ func SnapArgs(options Options, outputPath, goos string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := append([]string{"-y"}, input...)
+	args := append([]string{"-y", "-abort_on", "empty_output"}, input...)
 	if options.Kind == KindLocal {
 		return append(args, "-t", formatDuration(options.Warmup), "-update", "1", "-q:v", "2", outputPath), nil
 	}
@@ -51,7 +51,7 @@ func ClipArgs(options Options, duration time.Duration, outputPath, goos string) 
 	if err != nil {
 		return nil, err
 	}
-	args := append([]string{"-y"}, input...)
+	args := append([]string{"-y", "-abort_on", "empty_output"}, input...)
 	args = append(args, "-t", formatDuration(duration))
 	if options.Kind == KindLocal {
 		return append(args,
@@ -82,7 +82,7 @@ func WatchArgs(options Options, threshold float64, goos string) ([]string, error
 		"-an",
 		"-sn",
 		"-dn",
-		"-vf", fmt.Sprintf("select='gt(scene\\,%0.3f)',metadata=print", threshold),
+		"-vf", fmt.Sprintf("select='gt(scene\\,%s)',metadata=print", strconv.FormatFloat(threshold, 'f', -1, 64)),
 		"-f", "null",
 		"-",
 	), nil
