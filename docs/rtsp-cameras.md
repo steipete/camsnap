@@ -42,7 +42,7 @@ camsnap add --name living-room --host 192.168.1.1 --port 7447 \
 camsnap snap living-room --out living-room.jpg
 ```
 
-The command-specific `--path` flag overrides the stored path. To select a conventional stream on a camera with a saved path, clear the path with `--path "" --stream stream2`.
+To use a conventional stream for one `snap`, `clip`, or `watch` invocation, pass `--path "" --stream stream2`. This ignores the stored path without editing the camera. On `add`, the same flags replace the saved path with the stream selection. `--path=` also works. Whitespace and a missing value are errors.
 
 ```sh
 camsnap snap living-room --path Bfy47SNWz9n2WRrw --out living-room.jpg
