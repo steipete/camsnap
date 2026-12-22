@@ -1,8 +1,19 @@
 # Changelog
 
-## 0.6.6 - Unreleased
+## 0.6.7 - Unreleased
+
+## 0.6.6 - 2026-12-22
+
+**Highlights:** An empty camera name could trigger a snapshot from the default camera, and an empty `--device` could move it. Both now fail before camera access. `add … --user --help` now shows help instead of overwriting a saved camera.
+
+On macOS, the snapshot bug dates back to v0.3.0 and the PTZ bug to v0.4.0. Both affected Linux starting in v0.6.0. The `add` overwrite dates back to v0.2.0, the first published release.
+
+In scripts, omit the camera name or the entire option to use a default. Passing `""` or whitespace now fails. The exception is `--path ""`, which still clears a stored RTSP path on `add` or ignores it for one `snap`, `clip`, or `watch` run. Use `--user=--help` for a literal username of `--help`.
 
 - Reject blank arguments and honor help before running commands to prevent capturing from or moving the wrong camera and overwriting a saved camera with `--help`. Names, passwords and other values can still start with a dash.
+- Show how a motion alert triggers a command in the new light and dark README banners (#46).
+
+Verify downloaded archives against `checksums.txt`.
 
 ## 0.6.5 - 2026-12-22
 
